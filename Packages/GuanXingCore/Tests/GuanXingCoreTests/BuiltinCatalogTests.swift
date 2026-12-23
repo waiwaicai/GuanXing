@@ -101,7 +101,7 @@ final class BuiltinCatalogTests: XCTestCase {
 
     func testCatalogVersionMatchesVerifiedDate() {
         XCTAssertEqual(BuiltinSources.verifiedAt, "2026-12-24")
-        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.24.1")
+        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.24.2")
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedAvailableCount, BuiltinSources.vod.count)
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedCandidateCount, BuiltinSources.verifiedAvailableCount)
     }
@@ -117,7 +117,8 @@ final class AppSettingsCompatibilityTests: XCTestCase {
         XCTAssertFalse(settings.autoNext)
         XCTAssertEqual(settings.defaultSpeed, 1.5)
         XCTAssertEqual(settings.removedBuiltinSourceIDs, [])
-        XCTAssertEqual(settings.builtinCatalogVersion, BuiltinSources.catalogVersion)
+        XCTAssertEqual(settings.builtinCatalogVersion, "0")
+        XCTAssertEqual(AppSettings().builtinCatalogVersion, BuiltinSources.catalogVersion)
     }
 
     func testDecodingEmptyObjectUsesDefaults() throws {
@@ -126,6 +127,7 @@ final class AppSettingsCompatibilityTests: XCTestCase {
         XCTAssertTrue(settings.rememberProgress)
         XCTAssertEqual(settings.defaultSpeed, 1.0)
         XCTAssertEqual(settings.removedBuiltinSourceIDs, [])
+        XCTAssertEqual(settings.builtinCatalogVersion, "0")
     }
 
     func testRoundTripKeepsRemovalList() throws {

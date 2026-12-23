@@ -445,7 +445,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         preferHighCompatibility = try c.decodeIfPresent(Bool.self, forKey: .preferHighCompatibility) ?? true
         removedBuiltinSourceIDs = try c.decodeIfPresent([String].self, forKey: .removedBuiltinSourceIDs) ?? []
         builtinCatalogVersion = try c.decodeIfPresent(String.self, forKey: .builtinCatalogVersion)
-            ?? BuiltinSources.catalogVersion
+            ?? "0"
         searchHistory = try c.decodeIfPresent([String].self, forKey: .searchHistory) ?? []
     }
 }

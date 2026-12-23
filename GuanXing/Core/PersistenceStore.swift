@@ -24,7 +24,7 @@ struct PersistenceStore {
         var favoriteChannels: [FavoriteChannel]
         var settings: AppSettings
         var health: [String: SourceHealth]
-        var repositoryURLs: [String]
+        var repositoryURLs: [String]?
     }
 
     private let fileURL: URL
@@ -68,7 +68,7 @@ struct PersistenceStore {
             favoriteChannels: payload.favoriteChannels,
             settings: payload.settings,
             health: payload.health,
-            repositoryURLs: payload.repositoryURLs
+            repositoryURLs: payload.repositoryURLs ?? []
         )
     }
 

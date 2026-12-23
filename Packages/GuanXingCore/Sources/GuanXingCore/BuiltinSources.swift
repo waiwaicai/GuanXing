@@ -11,7 +11,7 @@ public enum BuiltinSources {
     public static let verifiedAt = "2026-12-24"
 
     /// 内置源目录版本；目录变动时改这个值，App 会提示可更新。
-    public static let catalogVersion = "2026.12.24.1"
+    public static let catalogVersion = "2026.12.24.2"
 
     /// 本次验证覆盖的候选接口数（juwanhezi 三类清单 + GitHub 同类配置）。
     public static let verifiedCandidateCount = 183
@@ -162,9 +162,9 @@ public enum BuiltinSources {
             origin: .builtin
         ),
         VodSource(
-            id: "builtin_hongniuzy2_com",
-            name: "红牛镜像",
-            api: "http://hongniuzy2.com/api.php/provide/vod/from/hnm3u8",
+            id: "builtin_155api_com",
+            name: "155资源",
+            api: "https://155api.com/api.php/provide/vod",
             origin: .builtin
         ),
         VodSource(
@@ -278,7 +278,7 @@ public enum BuiltinSources {
         VodSource(
             id: "builtin_lovedan_net",
             name: "艾旦影视",
-            api: "https://lovedan.net/api.php/provide/vod",
+            api: "https://www.lovedan.net/api.php/provide/vod",
             origin: .builtin
         ),
         VodSource(
