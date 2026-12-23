@@ -16,7 +16,8 @@ public enum SpiderBindingResolver {
         // 规则 DSL：ext 本身就是规则对象
         if case .rule(let config) = RuleConfigParser.classify(api: api, ext: ext),
            config.listArray != nil || config.playList != nil {
-            guard let binding = SpiderBinding(kind: .rule, ext: sanitizedRule(ext)) else { return nil }
+            guard let rule = sanitizedRule(ext),
+                  let binding = SpiderBinding(kind: .rule, ext: rule) else { return nil }
             _ = type
             return binding
         }
