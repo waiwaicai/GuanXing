@@ -64,6 +64,9 @@ public enum URLNormalizer {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
+        guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil else {
+            return nil
+        }
         if let direct = normalized(raw, trimTrailingSlash: trimTrailingSlash) { return direct }
         guard let base, let baseURL = URL(string: base),
               let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL.absoluteString else {

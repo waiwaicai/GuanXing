@@ -154,10 +154,10 @@ public enum ImportedConfigParser {
         }
 
         if sources.isEmpty && liveSources.isEmpty, let rawSources = LooseValue.array(object["sources"]) {
-            let nested = parseArray(rawSources, fallbackName: name, baseURL: baseURL)
+            let nested = parseArray(rawSources, fallbackName: name, baseURL: baseURL, allowsRepositories: false)
             var merged = nested
             if let rawLive = LooseValue.array(object["liveSources"]) {
-                let liveParsed = parseArray(rawLive, fallbackName: name, baseURL: baseURL)
+                let liveParsed = parseArray(rawLive, fallbackName: name, baseURL: baseURL, allowsRepositories: false)
                 merged = merge(merged, liveParsed)
             }
             if let rawRepositories = LooseValue.array(object["repositories"]) {
@@ -193,14 +193,14 @@ public enum ImportedConfigParser {
         }
 
         if let rawSources = LooseValue.array(object["sources"]) {
-            let legacy = parseArray(rawSources, fallbackName: name, baseURL: baseURL)
+            let legacy = parseArray(rawSources, fallbackName: name, baseURL: baseURL, allowsRepositories: false)
             for source in legacy.sources where !seenSources.contains(source.api) {
                 sources.append(source)
                 seenSources.insert(source.api)
             }
         }
         if let rawLive = LooseValue.array(object["liveSources"]) {
-            let legacy = parseArray(rawLive, fallbackName: name, baseURL: baseURL)
+            let legacy = parseArray(rawLive, fallbackName: name, baseURL: baseURL, allowsRepositories: false)
             for source in legacy.liveSources where !seenLives.contains(source.url) {
                 liveSources.append(source)
                 seenLives.insert(source.url)
@@ -234,9 +234,14 @@ public enum ImportedConfigParser {
         )
     }
 
-    private static func parseArray(_ array: [Any], fallbackName: String?, baseURL: String?) -> ImportedConfig {
+    private static func parseArray(
+        _ array: [Any],
+        fallbackName: String?,
+        baseURL: String?,
+        allowsRepositories: Bool = true
+    ) -> ImportedConfig {
         let allObjects = array.allSatisfy { $0 is [String: Any] }
-        let repositoryItems = allObjects && !array.isEmpty && array.allSatisfy { raw in
+        let repositoryItems = allowsRepositories && allObjects && !array.isEmpty && array.allSatisfy { raw in
             guard let item = raw as? [String: Any],
                   item["baseUrl"] == nil, item["api"] == nil,
                   let url = LooseValue.string(item["url"]) else { return false }
