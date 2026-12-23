@@ -404,6 +404,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var autoPlay: Bool
     public var defaultSpeed: Double
     public var preferHighCompatibility: Bool
+    public var autoRefreshSubscriptions: Bool
     /// 已删除的内置源 ID。内置源可以删除，删除后不会被「更新内置源」重新加回来。
     public var removedBuiltinSourceIDs: [String]
     /// 用户当前采用的内置源目录版本，用于提示有新版可更新。
@@ -417,6 +418,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         autoPlay: Bool = true,
         defaultSpeed: Double = 1.0,
         preferHighCompatibility: Bool = true,
+        autoRefreshSubscriptions: Bool = true,
         removedBuiltinSourceIDs: [String] = [],
         builtinCatalogVersion: String = BuiltinSources.catalogVersion,
         searchHistory: [String] = []
@@ -426,13 +428,14 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.autoPlay = autoPlay
         self.defaultSpeed = defaultSpeed
         self.preferHighCompatibility = preferHighCompatibility
+        self.autoRefreshSubscriptions = autoRefreshSubscriptions
         self.removedBuiltinSourceIDs = removedBuiltinSourceIDs
         self.builtinCatalogVersion = builtinCatalogVersion
         self.searchHistory = searchHistory
     }
 
     private enum CodingKeys: String, CodingKey {
-        case autoNext, rememberProgress, autoPlay, defaultSpeed, preferHighCompatibility
+        case autoNext, rememberProgress, autoPlay, defaultSpeed, preferHighCompatibility, autoRefreshSubscriptions
         case removedBuiltinSourceIDs, builtinCatalogVersion, searchHistory
     }
 
@@ -443,6 +446,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         autoPlay = try c.decodeIfPresent(Bool.self, forKey: .autoPlay) ?? true
         defaultSpeed = try c.decodeIfPresent(Double.self, forKey: .defaultSpeed) ?? 1.0
         preferHighCompatibility = try c.decodeIfPresent(Bool.self, forKey: .preferHighCompatibility) ?? true
+        autoRefreshSubscriptions = try c.decodeIfPresent(Bool.self, forKey: .autoRefreshSubscriptions) ?? true
         removedBuiltinSourceIDs = try c.decodeIfPresent([String].self, forKey: .removedBuiltinSourceIDs) ?? []
         builtinCatalogVersion = try c.decodeIfPresent(String.self, forKey: .builtinCatalogVersion)
             ?? "0"

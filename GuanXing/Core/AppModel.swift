@@ -21,6 +21,7 @@ final class AppModel {
     var isRefreshingSubscriptions = false
 
     private let store: PersistenceStore
+    private var lastAutomaticRefresh = Date.distantPast
 
     init(store: PersistenceStore = PersistenceStore()) {
         self.store = store
@@ -332,18 +333,39 @@ final class AppModel {
     /// 真正做合并的部分：按指纹去重，不落盘。
     @discardableResult
     func applyMerge(_ config: ImportedConfig, recordRepositories: Bool = true) -> (addedSources: Int, addedLives: Int, duplicates: Int, duplicateNames: [String]) {
+        let importedSources = Dictionary(
+            config.sources.map { (SourceDeduplicator.fingerprint(for: $0.api), $0) },
+            uniquingKeysWith: { _, last in last }
+        )
+        for index in sources.indices where sources[index].origin == .imported {
+            guard let updated = importedSources[SourceDeduplicator.fingerprint(for: sources[index].api)] else { continue }
+            sources[index].name = updated.name
+            sources[index].api = updated.api
+            sources[index].detailURL = updated.detailURL
+            sources[index].isAdult = updated.isAdult
+            sources[index].isSearchable = updated.isSearchable
+            sources[index].headers = updated.headers
+            sources[index].spider = updated.spider
+        }
         let merged = SourceDeduplicator.merge(incoming: config.sources, existing: sources)
         sources.append(contentsOf: merged.added)
 
-        let liveURLs = Set(liveSources.map(\.url))
+        let importedLives = Dictionary(config.liveSources.map { ($0.url, $0) }, uniquingKeysWith: { _, last in last })
+        for index in liveSources.indices where liveSources[index].origin == .imported {
+            guard let updated = importedLives[liveSources[index].url] else { continue }
+            liveSources[index].name = updated.name
+            liveSources[index].url = updated.url
+            liveSources[index].epg = updated.epg
+        }
+        var liveURLs = Set(liveSources.map(\.url))
         var addedLives = 0
-        for source in config.liveSources where !liveURLs.contains(source.url) {
+        for source in config.liveSources where liveURLs.insert(source.url).inserted {
             liveSources.append(source)
             addedLives += 1
         }
 
-        let parserURLs = Set(parsers.map(\.url))
-        for parser in config.parsers where !parserURLs.contains(parser.url) {
+        var parserURLs = Set(parsers.map(\.url))
+        for parser in config.parsers where parserURLs.insert(parser.url).inserted {
             parsers.append(parser)
         }
         if recordRepositories {
@@ -495,7 +517,7 @@ final class AppModel {
         return result
     }
 
-    func refreshSubscriptions() async {
+    func refreshSubscriptions(showResult: Bool = true) async {
         guard !isRefreshingSubscriptions else { return }
         let subscriptions = repositoryURLs
         guard !subscriptions.isEmpty else {
@@ -508,11 +530,20 @@ final class AppModel {
         for url in subscriptions {
             total.append(await importRepositoryTree(url))
         }
-        importMessage = ImportAlert(
-            title: total.failed.isEmpty ? "订阅已刷新" : "订阅刷新完成（部分失败）",
-            message: summaryText(for: total),
-            detail: "刷新只追加或更新，不会因某个订阅失效而删除已有源。"
-        )
+        if showResult {
+            importMessage = ImportAlert(
+                title: total.failed.isEmpty ? "订阅已刷新" : "订阅刷新完成（部分失败）",
+                message: summaryText(for: total),
+                detail: "刷新会追加并同步已有订阅源，不会因某个订阅失效而删除已有源。"
+            )
+        }
+    }
+
+    func refreshSubscriptionsAutomaticallyIfNeeded() async {
+        guard settings.autoRefreshSubscriptions, !repositoryURLs.isEmpty,
+              Date().timeIntervalSince(lastAutomaticRefresh) >= 1800 else { return }
+        lastAutomaticRefresh = Date()
+        await refreshSubscriptions(showResult: false)
     }
 
     func removeRepository(_ url: String) {

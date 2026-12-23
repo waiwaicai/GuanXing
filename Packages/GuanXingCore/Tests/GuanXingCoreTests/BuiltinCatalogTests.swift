@@ -126,6 +126,7 @@ final class AppSettingsCompatibilityTests: XCTestCase {
         XCTAssertTrue(settings.autoNext)
         XCTAssertTrue(settings.rememberProgress)
         XCTAssertEqual(settings.defaultSpeed, 1.0)
+        XCTAssertTrue(settings.autoRefreshSubscriptions)
         XCTAssertEqual(settings.removedBuiltinSourceIDs, [])
         XCTAssertEqual(settings.builtinCatalogVersion, "0")
     }

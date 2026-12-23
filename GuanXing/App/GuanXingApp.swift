@@ -14,6 +14,10 @@ struct GuanXingApp: App {
                 .environment(router)
                 .preferredColorScheme(.dark)
                 .tint(GXTheme.gold)
+                .task { await app.refreshSubscriptionsAutomaticallyIfNeeded() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                    Task { await app.refreshSubscriptionsAutomaticallyIfNeeded() }
+                }
         }
     }
 }

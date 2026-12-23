@@ -234,7 +234,7 @@ struct ImportCenterView: View {
                     }
                 }
             }
-            Text("多仓最多递归三层，单个地址失败不会中断其他地址，也不会清空已经能用的源。长按订阅可移除。")
+            Text("多仓最多递归三层，单个地址失败不会中断其他地址，也不会清空已经能用的源。长按订阅可移除；可在设置中开启自动更新。")
                 .font(.caption2)
                 .foregroundStyle(GXTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)

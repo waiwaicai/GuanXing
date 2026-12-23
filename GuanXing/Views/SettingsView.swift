@@ -85,6 +85,18 @@ struct SettingsView: View {
             ) {
                 Task { await app.checkAllHealth() }
             }
+            settingToggle(
+                icon: "arrow.triangle.2.circlepath.circle",
+                title: "自动更新订阅",
+                detail: "启动及回到前台时检查，30 分钟内不重复刷新",
+                isOn: Binding(
+                    get: { app.settings.autoRefreshSubscriptions },
+                    set: { app.settings.autoRefreshSubscriptions = $0; app.save() }
+                )
+            )
+            .padding(.horizontal, 14)
+            .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(GXTheme.stroke, lineWidth: 1))
         }
     }
 
