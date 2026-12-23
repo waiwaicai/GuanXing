@@ -126,6 +126,31 @@ final class RepositoryImporterTests: XCTestCase {
             ["https://a.example.com/a.json"]
         )
     }
+
+    func testPlainTextRepositoryIndex() throws {
+        let text = """
+        # 单仓与聚合源
+        第一仓|||../configs/one.json
+        https://b.example.com/api.php/provide/vod?ac=list
+        直播订阅|||live.txt
+        第一仓|||../configs/one.json
+        """
+        let config = RepositoryIndexParser.parse(text: text, baseURL: "https://example.com/repos/index.txt")
+        XCTAssertEqual(config?.repositoryURLs, [
+            "https://example.com/configs/one.json",
+            "https://b.example.com/api.php/provide/vod?ac=list",
+            "https://example.com/repos/live.txt"
+        ])
+        XCTAssertEqual(config?.report.format, "文本仓库目录")
+    }
+
+    func testLiveTXTIsNotRepositoryIndex() throws {
+        let text = """
+        CCTV-1,https://live.example.com/cctv1.m3u8
+        CCTV-2,https://live.example.com/cctv2.m3u8
+        """
+        XCTAssertNil(RepositoryIndexParser.parse(text: text, baseURL: "https://example.com/live.txt"))
+    }
 }
 
 final class M3UParserTests: XCTestCase {

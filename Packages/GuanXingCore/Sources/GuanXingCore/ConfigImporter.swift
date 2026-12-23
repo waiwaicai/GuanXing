@@ -482,35 +482,70 @@ public enum ConfigLoader {
 
 enum RepositoryIndexParser {
     static func parse(text: String, baseURL: String) -> ImportedConfig? {
-        guard text.range(of: "<(?:html|input)\\b", options: [.regularExpression, .caseInsensitive]) != nil,
-              let regex = try? NSRegularExpression(
-                pattern: #"(?is)<input\b[^>]*\bvalue\s*=\s*(["'])(.*?)\1"#
-              ) else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
         var repositories: [String] = []
-        for match in regex.matches(in: text, range: range) {
-            guard let valueRange = Range(match.range(at: 2), in: text) else { continue }
-            let value = String(text[valueRange])
-                .replacingOccurrences(of: "&amp;", with: "&")
-                .replacingOccurrences(of: "&#38;", with: "&")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let url = URLNormalizer.resolve(value, base: baseURL, trimTrailingSlash: false),
-                  !repositories.contains(url) else { continue }
-            repositories.append(url)
+        let isHTML = text.range(of: "<(?:html|input)\\b", options: [.regularExpression, .caseInsensitive]) != nil
+        if isHTML {
+            guard let regex = try? NSRegularExpression(
+                pattern: #"(?is)<input\b[^>]*\bvalue\s*=\s*(["'])(.*?)\1"#
+            ) else { return nil }
+            let range = NSRange(text.startIndex..., in: text)
+            for match in regex.matches(in: text, range: range) {
+                guard let valueRange = Range(match.range(at: 2), in: text) else { continue }
+                let value = String(text[valueRange])
+                    .replacingOccurrences(of: "&amp;", with: "&")
+                    .replacingOccurrences(of: "&#38;", with: "&")
+                append(value, baseURL: baseURL, requireRepositoryLike: false, output: &repositories)
+            }
+        } else {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.hasPrefix("{"), !trimmed.hasPrefix("["),
+                  !trimmed.uppercased().hasPrefix("#EXTM3U"),
+                  !trimmed.uppercased().hasPrefix("#EXTINF"),
+                  !trimmed.contains("#genre#") else { return nil }
+            for line in trimmed.components(separatedBy: .newlines) {
+                let value = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty, !value.hasPrefix("#"), !value.hasPrefix("//") else { continue }
+                append(value, baseURL: baseURL, requireRepositoryLike: true, output: &repositories)
+            }
         }
         guard !repositories.isEmpty else { return nil }
+        let format = isHTML ? "网页仓库目录" : "文本仓库目录"
         return ImportedConfig(
             name: URLNormalizer.host(of: baseURL),
             sources: [],
             liveSources: [],
             repositoryURLs: repositories,
             report: ImportReport(
-                format: "网页仓库目录",
+                format: format,
                 sourceCount: 0,
                 liveCount: 0,
                 repositoryCount: repositories.count,
-                messages: ["从网页清单提取 \(repositories.count) 个配置地址"]
+                messages: ["从\(format)提取 \(repositories.count) 个配置地址"]
             )
         )
+    }
+
+    private static func append(
+        _ raw: String,
+        baseURL: String,
+        requireRepositoryLike: Bool,
+        output: inout [String]
+    ) {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let separator = value.range(of: "|||", options: .backwards) {
+            value = String(value[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if requireRepositoryLike {
+            guard !value.contains(","), !value.contains("，") else { return }
+            let lower = value.lowercased()
+            let isRelative = value.hasPrefix("/") || value.hasPrefix("./") || value.hasPrefix("../")
+            let path = lower.split(separator: "?", maxSplits: 1).first.map(String.init) ?? lower
+            let hasConfigExtension = [".json", ".txt", ".m3u", ".m3u8"].contains { path.hasSuffix($0) }
+            guard URLNormalizer.normalized(value, trimTrailingSlash: false) != nil || isRelative || hasConfigExtension else {
+                return
+            }
+        }
+        guard let url = URLNormalizer.resolve(value, base: baseURL, trimTrailingSlash: false),
+              !output.contains(url) else { return }
+        output.append(url)
     }
 }
