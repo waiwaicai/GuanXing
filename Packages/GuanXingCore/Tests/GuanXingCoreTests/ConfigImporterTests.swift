@@ -115,6 +115,17 @@ final class RepositoryImporterTests: XCTestCase {
         ])
         XCTAssertEqual(config?.report.format, "网页仓库目录")
     }
+
+    func testJSONWrappedHTMLRepositoryIndex() throws {
+        let html = #"<html><input value="https://a.example.com/a.json"></html>"#
+        let encoded = String(data: try JSONEncoder().encode(html), encoding: .utf8)!
+        let decoded = ConfigLoader.decodedText(encoded)
+        XCTAssertEqual(decoded, html)
+        XCTAssertEqual(
+            RepositoryIndexParser.parse(text: decoded, baseURL: "https://juwanhezi.com/jsonlist?type=one")?.repositoryURLs,
+            ["https://a.example.com/a.json"]
+        )
+    }
 }
 
 final class RepositoryImporterTests: XCTestCase {

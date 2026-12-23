@@ -406,7 +406,7 @@ public enum ConfigLoader {
             throw GuanXingError.invalidURL(urlString)
         }
         let (data, response) = try await GuanXingHTTP.get(url, timeout: timeout)
-        let text = TextDecoder.decode(data) ?? ""
+        let text = decodedText(TextDecoder.decode(data) ?? "")
 
         _ = response
         if let index = RepositoryIndexParser.parse(text: text, baseURL: url) {
@@ -464,6 +464,14 @@ public enum ConfigLoader {
     /// 是否为可直接导入的直播列表（M3U / TXT / JSON 频道表）。
     public static func looksLikeLivePlaylist(_ text: String) -> Bool {
         LivePlaylist.detect(text) != nil
+    }
+
+    static func decodedText(_ text: String) -> String {
+        guard text.first == "\"",
+              let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
+              let wrapped = object as? String else { return text }
+        return wrapped
     }
 }
 
