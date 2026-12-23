@@ -1,7 +1,7 @@
 import Foundation
 
 public enum ImportedConfigParser {
-    public static func parse(text: String, fallbackName: String? = nil) throws -> ImportedConfig {
+    public static func parse(text: String, fallbackName: String? = nil, baseURL: String? = nil) throws -> ImportedConfig {
         let json: Any
         do {
             json = try JSONC.parse(text)
@@ -10,27 +10,35 @@ public enum ImportedConfigParser {
         }
 
         if let object = json as? [String: Any] {
-            if object["tvbox"] != nil || object["url"] != nil, object["sites"] == nil,
-               let url = LooseValue.string(object["url"]) {
-                throw GuanXingError.empty("这是远程仓库索引 \(url)，请先导入该仓库地址")
+            if object["sites"] == nil, object["sources"] == nil,
+               object["tvbox"] != nil || object["url"] != nil {
+                let repositories = extractRepositories(object["url"], baseURL: baseURL)
+                return ImportedConfig(
+                    name: LooseValue.string(object["name"]) ?? fallbackName,
+                    sources: [],
+                    liveSources: [],
+                    repositoryURLs: repositories,
+                    report: ImportReport(format: "远程仓库", sourceCount: 0, liveCount: 0, repositoryCount: repositories.count)
+                )
             }
-            return parseObject(object, fallbackName: fallbackName)
+            return parseObject(object, fallbackName: fallbackName, baseURL: baseURL)
         }
 
         if let array = json as? [Any] {
-            return parseArray(array, fallbackName: fallbackName)
+            return parseArray(array, fallbackName: fallbackName, baseURL: baseURL)
         }
 
         throw GuanXingError.decode("订阅内容既不是对象也不是数组")
     }
 
-    private static func parseObject(_ object: [String: Any], fallbackName: String?) -> ImportedConfig {
+    private static func parseObject(_ object: [String: Any], fallbackName: String?, baseURL: String?) -> ImportedConfig {
         let name = LooseValue.string(object["name"]) ?? fallbackName
         let rawSites = LooseValue.array(object["sites"]) ?? []
         let rawLives = LooseValue.array(object["lives"]) ?? []
         let rawParses = LooseValue.array(object["parses"]) ?? []
         let repositories = extractRepositories(
-            object["urls"] ?? object["repos"] ?? object["repositories"] ?? object["jar"]
+            object["urls"] ?? object["repos"] ?? object["repositories"],
+            baseURL: baseURL
         )
 
         var skipped = 0
@@ -58,8 +66,8 @@ public enum ImportedConfigParser {
             // 能挂 Spider 的源，api 可能是类名，真实地址从 ext 里取
             let api: String
             if let root = SpiderBindingResolver.apiRoot(api: rawAPI, binding: spider) {
-                api = URLNormalizer.normalized(root, trimTrailingSlash: false) ?? root
-            } else if let normalized = URLNormalizer.normalized(rawAPI) {
+                api = URLNormalizer.resolve(root, base: baseURL, trimTrailingSlash: false) ?? root
+            } else if let normalized = URLNormalizer.resolve(rawAPI, base: baseURL) {
                 api = normalized
             } else {
                 skipped += 1
@@ -106,7 +114,7 @@ public enum ImportedConfigParser {
                 id: StableID.make("site", key),
                 name: displayName,
                 api: api,
-                detailURL: URLNormalizer.normalized(LooseValue.string(site["detail"])),
+                detailURL: URLNormalizer.resolve(LooseValue.string(site["detail"]), base: baseURL),
                 origin: .imported,
                 headers: headers,
                 spider: spider
@@ -128,7 +136,7 @@ public enum ImportedConfigParser {
                 reasons["非 M3U/TXT 直播", default: 0] += 1
                 continue
             }
-            guard let url = URLNormalizer.normalized(LooseValue.string(live["url"]), trimTrailingSlash: false) else {
+            guard let url = URLNormalizer.resolve(LooseValue.string(live["url"]), base: baseURL, trimTrailingSlash: false) else {
                 skipped += 1
                 reasons["地址无效", default: 0] += 1
                 continue
@@ -139,25 +147,25 @@ public enum ImportedConfigParser {
                 id: StableID.make("live", url),
                 name: displayName,
                 url: url,
-                epg: URLNormalizer.normalized(LooseValue.string(live["epg"]), trimTrailingSlash: false),
+                epg: URLNormalizer.resolve(LooseValue.string(live["epg"]), base: baseURL, trimTrailingSlash: false),
                 origin: .imported
             ))
             seenLives.insert(url)
         }
 
         if sources.isEmpty && liveSources.isEmpty, let rawSources = LooseValue.array(object["sources"]) {
-            let nested = parseArray(rawSources, fallbackName: name)
+            let nested = parseArray(rawSources, fallbackName: name, baseURL: baseURL)
             var merged = nested
             if let rawLive = LooseValue.array(object["liveSources"]) {
-                let liveParsed = parseArray(rawLive, fallbackName: name)
+                let liveParsed = parseArray(rawLive, fallbackName: name, baseURL: baseURL)
                 merged = merge(merged, liveParsed)
             }
             if let rawRepositories = LooseValue.array(object["repositories"]) {
                 let repositoryNames = rawRepositories.compactMap { item -> String? in
-                    if let url = LooseValue.string(item) { return URLNormalizer.normalized(url) }
+                    if let url = LooseValue.string(item) { return URLNormalizer.resolve(url, base: baseURL) }
                     if let dict = LooseValue.dictionary(item),
                        let url = LooseValue.string(dict["url"]) ?? LooseValue.string(dict["api"]) {
-                        return URLNormalizer.normalized(url)
+                        return URLNormalizer.resolve(url, base: baseURL)
                     }
                     return nil
                 }
@@ -173,7 +181,7 @@ public enum ImportedConfigParser {
         var parsers: [ParseEndpoint] = []
         for raw in rawParses {
             guard let parser = LooseValue.dictionary(raw),
-                  let url = URLNormalizer.normalized(LooseValue.string(parser["url"]), trimTrailingSlash: false) else {
+                  let url = URLNormalizer.resolve(LooseValue.string(parser["url"]), base: baseURL, trimTrailingSlash: false) else {
                 continue
             }
             parsers.append(ParseEndpoint(
@@ -185,14 +193,14 @@ public enum ImportedConfigParser {
         }
 
         if let rawSources = LooseValue.array(object["sources"]) {
-            let legacy = parseArray(rawSources, fallbackName: name)
+            let legacy = parseArray(rawSources, fallbackName: name, baseURL: baseURL)
             for source in legacy.sources where !seenSources.contains(source.api) {
                 sources.append(source)
                 seenSources.insert(source.api)
             }
         }
         if let rawLive = LooseValue.array(object["liveSources"]) {
-            let legacy = parseArray(rawLive, fallbackName: name)
+            let legacy = parseArray(rawLive, fallbackName: name, baseURL: baseURL)
             for source in legacy.liveSources where !seenLives.contains(source.url) {
                 liveSources.append(source)
                 seenLives.insert(source.url)
@@ -226,8 +234,24 @@ public enum ImportedConfigParser {
         )
     }
 
-    private static func parseArray(_ array: [Any], fallbackName: String?) -> ImportedConfig {
+    private static func parseArray(_ array: [Any], fallbackName: String?, baseURL: String?) -> ImportedConfig {
         let allObjects = array.allSatisfy { $0 is [String: Any] }
+        let repositoryItems = allObjects && !array.isEmpty && array.allSatisfy { raw in
+            guard let item = raw as? [String: Any],
+                  item["baseUrl"] == nil, item["api"] == nil,
+                  let url = LooseValue.string(item["url"]) else { return false }
+            return !isLiveURL(url)
+        }
+        if repositoryItems {
+            let repositories = extractRepositories(array, baseURL: baseURL)
+            return ImportedConfig(
+                name: fallbackName,
+                sources: [],
+                liveSources: [],
+                repositoryURLs: repositories,
+                report: ImportReport(format: "多仓目录", sourceCount: 0, liveCount: 0, repositoryCount: repositories.count)
+            )
+        }
         let isCatalog = allObjects && array.contains { item in
             guard let dict = item as? [String: Any] else { return false }
             return dict["baseUrl"] != nil
@@ -251,7 +275,7 @@ public enum ImportedConfigParser {
                 continue
             }
             let apiValue = LooseValue.string(item["baseUrl"]) ?? LooseValue.string(item["url"]) ?? LooseValue.string(item["api"])
-            guard let url = URLNormalizer.normalized(apiValue, trimTrailingSlash: !isM3U(item)) else {
+            guard let url = URLNormalizer.resolve(apiValue, base: baseURL, trimTrailingSlash: !isM3U(item)) else {
                 skipped += 1
                 reasons["地址无效", default: 0] += 1
                 continue
@@ -262,7 +286,7 @@ public enum ImportedConfigParser {
                     id: StableID.make("live", url),
                     name: LooseValue.string(item["name"]) ?? URLNormalizer.host(of: url),
                     url: url,
-                    epg: URLNormalizer.normalized(LooseValue.string(item["epg"]), trimTrailingSlash: false),
+                    epg: URLNormalizer.resolve(LooseValue.string(item["epg"]), base: baseURL, trimTrailingSlash: false),
                     origin: .imported
                 ))
             } else {
@@ -270,7 +294,7 @@ public enum ImportedConfigParser {
                     id: StableID.make("site", url),
                     name: LooseValue.string(item["name"]) ?? URLNormalizer.host(of: url),
                     api: url,
-                    detailURL: URLNormalizer.normalized(LooseValue.string(item["detail"])),
+                    detailURL: URLNormalizer.resolve(LooseValue.string(item["detail"]), base: baseURL),
                     origin: .imported,
                     isAdult: LooseValue.bool(item["isAdult"]) ?? false
                 ))
@@ -308,20 +332,22 @@ public enum ImportedConfigParser {
         return false
     }
 
-    private static func extractRepositories(_ raw: Any?) -> [String] {
+    private static func extractRepositories(_ raw: Any?, baseURL: String?) -> [String] {
         var output: [String] = []
-        if let list = raw as? [Any] {
-            for item in list {
-                if let url = URLNormalizer.normalized(LooseValue.string(item), trimTrailingSlash: false) {
-                    output.append(url)
-                } else if let dict = item as? [String: Any],
-                          let url = URLNormalizer.normalized(LooseValue.string(dict["url"]) ?? LooseValue.string(dict["api"]), trimTrailingSlash: false) {
-                    output.append(url)
-                }
+        func append(_ item: Any?) {
+            var value = LooseValue.string(item)
+            if let dict = item as? [String: Any] {
+                value = LooseValue.string(dict["url"]) ?? LooseValue.string(dict["api"])
             }
-        } else if let url = URLNormalizer.normalized(LooseValue.string(raw), trimTrailingSlash: false) {
+            guard var text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            if let separator = text.range(of: "|||", options: .backwards) {
+                text = String(text[separator.upperBound...])
+            }
+            guard let url = URLNormalizer.resolve(text, base: baseURL, trimTrailingSlash: false),
+                  !output.contains(url) else { return }
             output.append(url)
         }
+        if let list = raw as? [Any] { list.forEach(append) } else { append(raw) }
         return output
     }
 
@@ -383,6 +409,9 @@ public enum ConfigLoader {
         let text = TextDecoder.decode(data) ?? ""
 
         _ = response
+        if let index = RepositoryIndexParser.parse(text: text, baseURL: url) {
+            return index
+        }
         if let format = LivePlaylist.detect(text) {
             let sourceID = StableID.make("live", url)
             let name = URLNormalizer.host(of: url)
@@ -404,7 +433,27 @@ public enum ConfigLoader {
                 )
             )
         }
-        return try ImportedConfigParser.parse(text: text, fallbackName: URLNormalizer.host(of: url))
+        let config = try ImportedConfigParser.parse(
+            text: text,
+            fallbackName: URLNormalizer.host(of: url),
+            baseURL: url
+        )
+        if config.sources.isEmpty, config.liveSources.isEmpty, config.repositoryURLs.isEmpty,
+           url.lowercased().contains("/provide/vod") {
+            let source = VodSource(
+                id: StableID.make("site", url),
+                name: URLNormalizer.host(of: url),
+                api: url,
+                origin: .imported
+            )
+            return ImportedConfig(
+                name: source.name,
+                sources: [source],
+                liveSources: [],
+                report: ImportReport(format: "苹果 CMS 接口", sourceCount: 1, liveCount: 0)
+            )
+        }
+        return config
     }
 
     public static func looksLikeM3U(_ text: String) -> Bool {
@@ -415,5 +464,40 @@ public enum ConfigLoader {
     /// 是否为可直接导入的直播列表（M3U / TXT / JSON 频道表）。
     public static func looksLikeLivePlaylist(_ text: String) -> Bool {
         LivePlaylist.detect(text) != nil
+    }
+}
+
+enum RepositoryIndexParser {
+    static func parse(text: String, baseURL: String) -> ImportedConfig? {
+        guard text.range(of: "<(?:html|input)\\b", options: [.regularExpression, .caseInsensitive]) != nil,
+              let regex = try? NSRegularExpression(
+                pattern: #"(?is)<input\b[^>]*\bvalue\s*=\s*(["'])(.*?)\1"#
+              ) else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        var repositories: [String] = []
+        for match in regex.matches(in: text, range: range) {
+            guard let valueRange = Range(match.range(at: 2), in: text) else { continue }
+            let value = String(text[valueRange])
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#38;", with: "&")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URLNormalizer.resolve(value, base: baseURL, trimTrailingSlash: false),
+                  !repositories.contains(url) else { continue }
+            repositories.append(url)
+        }
+        guard !repositories.isEmpty else { return nil }
+        return ImportedConfig(
+            name: URLNormalizer.host(of: baseURL),
+            sources: [],
+            liveSources: [],
+            repositoryURLs: repositories,
+            report: ImportReport(
+                format: "网页仓库目录",
+                sourceCount: 0,
+                liveCount: 0,
+                repositoryCount: repositories.count,
+                messages: ["从网页清单提取 \(repositories.count) 个配置地址"]
+            )
+        )
     }
 }

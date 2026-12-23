@@ -60,16 +60,16 @@ public enum URLNormalizer {
         return origin
     }
 
-    public static func resolve(_ raw: String?, base: String?) -> String? {
+    public static func resolve(_ raw: String?, base: String?, trimTrailingSlash: Bool = true) -> String? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        if let direct = normalized(raw) { return direct }
+        if let direct = normalized(raw, trimTrailingSlash: trimTrailingSlash) { return direct }
         guard let base, let baseURL = URL(string: base),
               let resolved = URL(string: raw, relativeTo: baseURL)?.absoluteURL.absoluteString else {
             return nil
         }
-        return normalized(resolved)
+        return normalized(resolved, trimTrailingSlash: trimTrailingSlash)
     }
 
     public static func appendQuery(to api: String, items: [(String, String)]) -> String? {

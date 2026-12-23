@@ -78,6 +78,84 @@ final class ConfigImporterTests: XCTestCase {
     }
 }
 
+final class RepositoryImporterTests: XCTestCase {
+    func testRemoteRepositoryObjectBecomesExpandableIndex() throws {
+        let config = try ImportedConfigParser.parse(
+            text: #"{"name":"单仓","url":"../tvbox.json"}"#,
+            baseURL: "https://example.com/configs/index.json"
+        )
+        XCTAssertEqual(config.repositoryURLs, ["https://example.com/tvbox.json"])
+        XCTAssertEqual(config.report.format, "远程仓库")
+    }
+
+    func testRepositoryArrayAndNamedURL() throws {
+        let array = try ImportedConfigParser.parse(text: #"[{"name":"A","url":"https://a.example.com/a.json"},{"name":"B","url":"https://b.example.com/b.json"}]"#)
+        XCTAssertEqual(array.repositoryURLs.count, 2)
+        XCTAssertEqual(array.report.format, "多仓目录")
+
+        let object = try ImportedConfigParser.parse(text: #"{"urls":["仓库A|||https://a.example.com/a.json","https://a.example.com/a.json"]}"#)
+        XCTAssertEqual(object.repositoryURLs, ["https://a.example.com/a.json"])
+    }
+
+    func testRelativeSourceAndLiveURLs() throws {
+        let config = try ImportedConfigParser.parse(
+            text: #"{"sites":[{"key":"a","name":"A","type":1,"api":"api.php/provide/vod"}],"lives":[{"name":"Live","type":0,"url":"../live.m3u"}]}"#,
+            baseURL: "https://example.com/tv/config.json"
+        )
+        XCTAssertEqual(config.sources.first?.api, "https://example.com/tv/api.php/provide/vod")
+        XCTAssertEqual(config.liveSources.first?.url, "https://example.com/live.m3u")
+    }
+
+    func testJuwanHTMLRepositoryIndex() throws {
+        let html = #"<html><input class="form-control" value="https://a.example.com/a.json"><input value="https://b.example.com/b.json?x=1&amp;y=2"><input value="not a url"></html>"#
+        let config = RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one")
+        XCTAssertEqual(config?.repositoryURLs, [
+            "https://a.example.com/a.json",
+            "https://b.example.com/b.json?x=1&y=2"
+        ])
+        XCTAssertEqual(config?.report.format, "网页仓库目录")
+    }
+}
+
+final class RepositoryImporterTests: XCTestCase {
+    func testRemoteRepositoryObjectBecomesExpandableIndex() throws {
+        let config = try ImportedConfigParser.parse(
+            text: #"{"name":"单仓","url":"../tvbox.json"}"#,
+            baseURL: "https://example.com/configs/index.json"
+        )
+        XCTAssertEqual(config.repositoryURLs, ["https://example.com/tvbox.json"])
+        XCTAssertEqual(config.report.format, "远程仓库")
+    }
+
+    func testRepositoryArrayAndNamedURL() throws {
+        let array = try ImportedConfigParser.parse(text: #"[{"name":"A","url":"https://a.example.com/a.json"},{"name":"B","url":"https://b.example.com/b.json"}]"#)
+        XCTAssertEqual(array.repositoryURLs.count, 2)
+        XCTAssertEqual(array.report.format, "多仓目录")
+
+        let object = try ImportedConfigParser.parse(text: #"{"urls":["仓库A|||https://a.example.com/a.json","https://a.example.com/a.json"]}"#)
+        XCTAssertEqual(object.repositoryURLs, ["https://a.example.com/a.json"])
+    }
+
+    func testRelativeSourceAndLiveURLs() throws {
+        let config = try ImportedConfigParser.parse(
+            text: #"{"sites":[{"key":"a","name":"A","type":1,"api":"api.php/provide/vod"}],"lives":[{"name":"Live","type":0,"url":"../live.m3u"}]}"#,
+            baseURL: "https://example.com/tv/config.json"
+        )
+        XCTAssertEqual(config.sources.first?.api, "https://example.com/tv/api.php/provide/vod")
+        XCTAssertEqual(config.liveSources.first?.url, "https://example.com/live.m3u")
+    }
+
+    func testJuwanHTMLRepositoryIndex() throws {
+        let html = #"<html><input class="form-control" value="https://a.example.com/a.json"><input value="https://b.example.com/b.json?x=1&amp;y=2"><input value="not a url"></html>"#
+        let config = RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one")
+        XCTAssertEqual(config?.repositoryURLs, [
+            "https://a.example.com/a.json",
+            "https://b.example.com/b.json?x=1&y=2"
+        ])
+        XCTAssertEqual(config?.report.format, "网页仓库目录")
+    }
+}
+
 final class M3UParserTests: XCTestCase {
     func testParseAttributesAndGroups() {
         let text = """

@@ -5,7 +5,7 @@ final class BuiltinCatalogTests: XCTestCase {
 
     func testCatalogIsNotEmptyAndAllBuiltin() {
         XCTAssertFalse(BuiltinSources.vod.isEmpty)
-        XCTAssertEqual(BuiltinSources.vod.count, 47)
+        XCTAssertEqual(BuiltinSources.vod.count, 56)
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.origin == .builtin })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.isEnabled })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { !$0.isAdult })
@@ -17,7 +17,7 @@ final class BuiltinCatalogTests: XCTestCase {
             if source.spider != nil { continue }
             let api = source.api.lowercased()
             XCTAssertTrue(
-                api.contains("/api.php/provide/vod") || api.contains("/api/provide/vod"),
+                api.contains("/provide/vod") || api.contains("/inc/api"),
                 source.name + " is not an Apple CMS endpoint: " + source.api
             )
         }
@@ -100,8 +100,8 @@ final class BuiltinCatalogTests: XCTestCase {
     }
 
     func testCatalogVersionMatchesVerifiedDate() {
-        XCTAssertEqual(BuiltinSources.verifiedAt, "2026-11-03")
-        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.11.03.1")
+        XCTAssertEqual(BuiltinSources.verifiedAt, "2026-12-24")
+        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.24.1")
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedAvailableCount, BuiltinSources.vod.count)
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedCandidateCount, BuiltinSources.verifiedAvailableCount)
     }

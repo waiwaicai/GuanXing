@@ -18,6 +18,7 @@ final class AppModel {
     var isReady = false
     var importMessage: ImportAlert?
     var isRefreshingHealth = false
+    var isRefreshingSubscriptions = false
 
     private let store: PersistenceStore
 
@@ -330,7 +331,7 @@ final class AppModel {
 
     /// 真正做合并的部分：按指纹去重，不落盘。
     @discardableResult
-    func applyMerge(_ config: ImportedConfig) -> (addedSources: Int, addedLives: Int, duplicates: Int, duplicateNames: [String]) {
+    func applyMerge(_ config: ImportedConfig, recordRepositories: Bool = true) -> (addedSources: Int, addedLives: Int, duplicates: Int, duplicateNames: [String]) {
         let merged = SourceDeduplicator.merge(incoming: config.sources, existing: sources)
         sources.append(contentsOf: merged.added)
 
@@ -345,8 +346,10 @@ final class AppModel {
         for parser in config.parsers where !parserURLs.contains(parser.url) {
             parsers.append(parser)
         }
-        for url in config.repositoryURLs where !repositoryURLs.contains(url) {
-            repositoryURLs.append(url)
+        if recordRepositories {
+            for url in config.repositoryURLs where !repositoryURLs.contains(url) {
+                repositoryURLs.append(url)
+            }
         }
         return (merged.added.count, addedLives, merged.duplicates, merged.duplicateNames)
     }
@@ -360,28 +363,49 @@ final class AppModel {
     }
 
     func importRemote(urlString: String) async {
-        do {
-            let config = try await ConfigLoader.load(urlString: urlString)
-            guard !config.sources.isEmpty || !config.liveSources.isEmpty else {
-                throw ImportError.noUsableSource
-            }
-            merge(config)
-        } catch {
-            importMessage = ImportAlert(
-                title: "导入失败",
-                message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription,
-                detail: "请检查地址，或确认配置为 TVBox / LibreTV JSON 格式。"
-            )
-        }
+        let result = await importRepositoryTree(urlString)
+        importMessage = ImportAlert(
+            title: result.added > 0 ? "导入完成" : (result.hasUsableConfig ? "没有新增源" : "导入失败"),
+            message: summaryText(for: result),
+            detail: result.hasUsableConfig ? "订阅地址已保存，可在源管理中刷新全部订阅。失败项不会影响已有源。" : "请检查网络与地址；支持 TVBox / LibreTV、单仓、多仓和聚玩盒子网页清单。"
+        )
     }
 
     /// 批量导入：一次吃下多个单仓 / 多仓地址。
     ///
-    /// - 多仓（urls 数组）会自动展开成里面的每个单仓再拉一遍，最多两层。
+    /// - 单仓、多仓和网页清单会自动展开，最多递归三层。
     /// - 全部结果按指纹去重，重复的不会进列表。
     /// - 单个地址失败不影响其它地址，最后汇总报告。
     func importBatch(_ rawText: String) async {
-        let candidates = rawText
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
+            do {
+                let config = try ImportedConfigParser.parse(text: trimmed, fallbackName: "多仓配置")
+                if !config.repositoryURLs.isEmpty {
+                    var total = ImportSummary()
+                    if !config.sources.isEmpty || !config.liveSources.isEmpty {
+                        let merged = applyMerge(config, recordRepositories: false)
+                        total.added = merged.addedSources + merged.addedLives
+                        total.duplicates = merged.duplicates
+                        total.hasUsableConfig = true
+                    }
+                    for url in config.repositoryURLs {
+                        total.append(await importRepositoryTree(url))
+                    }
+                    save()
+                    importMessage = ImportAlert(title: total.added > 0 ? "多仓导入完成" : "没有新增源", message: summaryText(for: total))
+                } else {
+                    try importConfig(text: trimmed, name: "多仓配置")
+                }
+            } catch {
+                importMessage = ImportAlert(
+                    title: "解析失败",
+                    message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                )
+            }
+            return
+        }
+        let candidates = trimmed
             .components(separatedBy: CharacterSet(charactersIn: "\n\r,，;； \t"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -391,93 +415,109 @@ final class AppModel {
             return
         }
 
-        // 直接贴一整份多仓 JSON 的情况
-        if candidates.count == 1, candidates[0].hasPrefix("{") {
-            do {
-                try importConfig(text: candidates[0], name: "多仓配置")
-            } catch {
-                importMessage = ImportAlert(
-                    title: "解析失败",
-                    message: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                )
-            }
-            return
-        }
-
-        var totalAdded = 0
-        var totalDuplicates = 0
-        var totalSkipped = 0
-        var failed: [String] = []
-        var duplicateNames: [String] = []
-        var expandedCount = 0
-
-        // 第一层：用户给的单仓 / 多仓
+        var total = ImportSummary()
         for url in candidates {
-            let level1 = await loadLoose(url)
-            guard let config = level1 else {
-                failed.append(URLNormalizer.host(of: url))
-                continue
-            }
-
-            // 如果是多仓，展开后继续拉
-            if config.sources.isEmpty, !config.repositoryURLs.isEmpty {
-                for repoURL in config.repositoryURLs {
-                    expandedCount += 1
-                    guard let sub = await loadLoose(repoURL) else {
-                        failed.append(URLNormalizer.host(of: repoURL))
-                        continue
-                    }
-                    let merged = applyMerge(sub)
-                    totalAdded += merged.addedSources + merged.addedLives
-                    totalDuplicates += merged.duplicates
-                    duplicateNames.append(contentsOf: merged.duplicateNames)
-                    totalSkipped += sub.report.skipped
-                }
-                // 多仓本身也记进仓库列表，方便以后刷新
-                for repoURL in config.repositoryURLs where !repositoryURLs.contains(repoURL) {
-                    repositoryURLs.append(repoURL)
-                }
-                continue
-            }
-
-            let merged = applyMerge(config)
-            totalAdded += merged.addedSources + merged.addedLives
-            totalDuplicates += merged.duplicates
-            duplicateNames.append(contentsOf: merged.duplicateNames)
-            totalSkipped += config.report.skipped
+            total.append(await importRepositoryTree(url))
         }
-
-        save()
-
-        var lines: [String] = []
-        lines.append("共处理 \(candidates.count) 个地址" + (expandedCount > 0 ? "，展开 \(expandedCount) 个多仓子项" : ""))
-        lines.append("新增 \(totalAdded) 个源")
-        if totalDuplicates > 0 {
-            lines.append("跳过重复 \(totalDuplicates) 个")
-            if !duplicateNames.isEmpty {
-                lines.append("重复项：" + duplicateNames.prefix(8).joined(separator: "、"))
-            }
-        }
-        if totalSkipped > 0 { lines.append("解析时跳过 \(totalSkipped) 条不支持的类型") }
-        if !failed.isEmpty {
-            lines.append("无法访问：" + failed.prefix(8).joined(separator: "、") + (failed.count > 8 ? " 等 \(failed.count) 个" : ""))
-        }
-
         importMessage = ImportAlert(
-            title: totalAdded > 0 ? "批量导入完成" : "没有新增源",
-            message: lines.joined(separator: "\n")
+            title: total.added > 0 ? "批量导入完成" : (total.hasUsableConfig ? "没有新增源" : "导入失败"),
+            message: summaryText(for: total)
         )
     }
 
-    /// 拉一个地址，不管它是单仓还是多仓，都尽量解析出能用的部分。
-    private func loadLoose(_ url: String) async -> ImportedConfig? {
-        guard let normalized = URLNormalizer.normalized(url, trimTrailingSlash: false) else { return nil }
-        if let config = try? await ConfigLoader.load(urlString: normalized) {
-            return config
+    private struct ImportSummary {
+        var added = 0
+        var duplicates = 0
+        var skipped = 0
+        var expanded = 0
+        var hasUsableConfig = false
+        var failed: [String] = []
+        var duplicateNames: [String] = []
+
+        mutating func append(_ other: ImportSummary) {
+            added += other.added
+            duplicates += other.duplicates
+            skipped += other.skipped
+            expanded += other.expanded
+            hasUsableConfig = hasUsableConfig || other.hasUsableConfig
+            failed.append(contentsOf: other.failed)
+            duplicateNames.append(contentsOf: other.duplicateNames)
         }
-        // 退一步：直接当裸 JSON 抓，支持多仓 / 带注释 / 图片藏配置
-        guard let text = try? await GuanXingHTTP.getText(normalized, timeout: 15) else { return nil }
-        return try? ImportedConfigParser.parse(text: text, fallbackName: URLNormalizer.host(of: normalized))
+    }
+
+    private func summaryText(for result: ImportSummary) -> String {
+        var lines = ["新增 \(result.added) 个源"]
+        if result.expanded > 0 { lines.append("展开 \(result.expanded) 个子配置") }
+        if result.duplicates > 0 { lines.append("跳过重复 \(result.duplicates) 个") }
+        if result.skipped > 0 { lines.append("跳过 \(result.skipped) 条不支持的配置") }
+        if !result.failed.isEmpty {
+            lines.append("无法访问：" + result.failed.prefix(8).joined(separator: "、") + (result.failed.count > 8 ? " 等 \(result.failed.count) 个" : ""))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private func importRepositoryTree(_ root: String) async -> ImportSummary {
+        var result = ImportSummary()
+        guard let rootURL = URLNormalizer.normalized(root, trimTrailingSlash: false) else {
+            result.failed = [root]
+            return result
+        }
+        if !repositoryURLs.contains(rootURL) { repositoryURLs.append(rootURL) }
+        var pending: [(url: String, depth: Int)] = [(rootURL, 0)]
+        var visited = Set<String>()
+
+        while !pending.isEmpty, visited.count < 80 {
+            let next = pending.removeFirst()
+            guard let url = URLNormalizer.normalized(next.url, trimTrailingSlash: false),
+                  !visited.contains(url) else { continue }
+            visited.insert(url)
+            do {
+                let config = try await ConfigLoader.load(urlString: url, timeout: 15)
+                if next.depth > 0 { result.expanded += 1 }
+                if !config.sources.isEmpty || !config.liveSources.isEmpty {
+                    result.hasUsableConfig = true
+                    let merged = applyMerge(config, recordRepositories: false)
+                    result.added += merged.addedSources + merged.addedLives
+                    result.duplicates += merged.duplicates
+                    result.duplicateNames.append(contentsOf: merged.duplicateNames)
+                }
+                result.skipped += config.report.skipped
+                for repository in config.repositoryURLs {
+                    if next.depth < 3, !visited.contains(repository) {
+                        pending.append((repository, next.depth + 1))
+                    }
+                }
+            } catch {
+                result.failed.append(URLNormalizer.host(of: url))
+            }
+        }
+        save()
+        return result
+    }
+
+    func refreshSubscriptions() async {
+        guard !isRefreshingSubscriptions else { return }
+        let subscriptions = repositoryURLs
+        guard !subscriptions.isEmpty else {
+            importMessage = ImportAlert(title: "还没有订阅", message: "请先到导入中心添加单仓、多仓或网页清单。")
+            return
+        }
+        isRefreshingSubscriptions = true
+        defer { isRefreshingSubscriptions = false }
+        var total = ImportSummary()
+        for url in subscriptions {
+            total.append(await importRepositoryTree(url))
+        }
+        importMessage = ImportAlert(
+            title: total.failed.isEmpty ? "订阅已刷新" : "订阅刷新完成（部分失败）",
+            message: summaryText(for: total),
+            detail: "刷新只追加或更新，不会因某个订阅失效而删除已有源。"
+        )
+    }
+
+    func removeRepository(_ url: String) {
+        repositoryURLs.removeAll { $0 == url }
+        save()
     }
 
     func checkAllHealth() async {

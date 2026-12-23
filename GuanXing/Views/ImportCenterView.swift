@@ -57,7 +57,7 @@ struct ImportCenterView: View {
             Text("从订阅链接导入")
                 .font(.headline)
                 .foregroundStyle(.white)
-            Text("支持 TVBox 配置、LibreTV-SourceList、接口目录 JSON 与 M3U 直播列表。")
+            Text("支持 TVBox、LibreTV、苹果 CMS 接口、M3U 直播，以及单仓、多仓和聚玩盒子网页清单。")
                 .font(.caption)
                 .foregroundStyle(GXTheme.secondaryText)
             TextField("https://example.com/tvbox.json", text: $urlText, axis: .vertical)
@@ -194,36 +194,83 @@ struct ImportCenterView: View {
 
     private var quickBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "推荐多仓", subtitle: "一键拉取整个配置集")
-            ForEach(BuiltinSources.repositoryURLs, id: \.self) { url in
-                Button {
-                    urlText = url
-                    importRemote()
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "shippingbox")
-                            .font(.caption)
+            SectionHeader(title: "聚玩盒子", subtitle: "一键展开全部单仓或多仓")
+            repositoryButton(title: "单仓源目录", url: BuiltinSources.singleRepositoryIndexURL, icon: "shippingbox")
+            repositoryButton(title: "多仓源目录", url: BuiltinSources.multiRepositoryIndexURL, icon: "shippingbox.and.arrow.backward")
+
+            if !BuiltinSources.repositoryURLs.isEmpty {
+                Divider().overlay(GXTheme.stroke)
+                SectionHeader(title: "其他推荐多仓")
+                ForEach(BuiltinSources.repositoryURLs, id: \.self) { url in
+                    repositoryButton(title: url, url: url, icon: "archivebox")
+                }
+            }
+
+            if !app.repositoryURLs.isEmpty {
+                Divider().overlay(GXTheme.stroke)
+                HStack {
+                    SectionHeader(title: "我的订阅", subtitle: "\(app.repositoryURLs.count) 个地址")
+                    Spacer()
+                    Button(app.isRefreshingSubscriptions ? "刷新中" : "全部刷新") {
+                        Task { await app.refreshSubscriptions() }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(GXTheme.gold)
+                    .disabled(app.isRefreshingSubscriptions)
+                }
+                ForEach(app.repositoryURLs, id: \.self) { url in
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
                             .foregroundStyle(GXTheme.comet)
-                            .frame(width: 22)
                         Text(url)
                             .font(.caption2.monospaced())
-                            .foregroundStyle(.white.opacity(0.82))
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                        Image(systemName: "arrow.down.circle")
-                            .font(.caption)
-                            .foregroundStyle(GXTheme.gold)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .lineLimit(2)
                     }
-                    .padding(.vertical, 9)
+                    .contextMenu {
+                        Button(role: .destructive) { app.removeRepository(url) } label: {
+                            Label("移除订阅（保留已导入源）", systemImage: "trash")
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
             }
-            Text("多仓配置里只有苹果 CMS 接口会被导入，Spider 类条目会自动跳过并列出原因。")
+            Text("多仓最多递归三层，单个地址失败不会中断其他地址，也不会清空已经能用的源。长按订阅可移除。")
                 .font(.caption2)
                 .foregroundStyle(GXTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .gxCard(padding: 15)
+    }
+
+    private func repositoryButton(title: String, url: String, icon: String) -> some View {
+        Button {
+            urlText = url
+            importRemote()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundStyle(GXTheme.comet)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white)
+                    Text(url)
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(GXTheme.secondaryText)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.down.circle")
+                    .font(.caption)
+                    .foregroundStyle(GXTheme.gold)
+            }
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isWorking)
     }
 
     private var formatHelp: some View {
@@ -232,8 +279,9 @@ struct ImportCenterView: View {
             formatRow(icon: "square.stack.3d.up", title: "TVBox", detail: "sites 中 type=1 的苹果 CMS 接口；lives 中的 M3U。")
             formatRow(icon: "sparkles.tv", title: "LibreTV", detail: "sources / liveSources 数组，语义与 LibreTV 保持一致。")
             formatRow(icon: "list.bullet.rectangle", title: "接口目录", detail: "裸数组，每项包含 name 与 baseUrl。")
+            formatRow(icon: "shippingbox.and.arrow.backward", title: "单仓 / 多仓 / 网页清单", detail: "自动递归展开，支持相对地址与 name|||url。")
             formatRow(icon: "dot.radiowaves.left.and.right", title: "M3U", detail: "标准播放列表，支持 tvg-logo、group-title 与 EXTGRP。")
-            formatRow(icon: "xmark.octagon", title: "不支持", detail: "需要 Spider 引擎的 jar / js / py 源；iOS 无法运行动态脚本。")
+            formatRow(icon: "puzzlepiece.extension", title: "Spider", detail: "已内置部分 APP 与规则协议；其余 jar / js / py 条目会明确跳过。")
         }
         .gxCard(padding: 15)
     }

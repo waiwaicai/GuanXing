@@ -148,6 +148,18 @@ struct SourceManagerView: View {
                 }
                 .buttonStyle(GXSecondaryButtonStyle())
             }
+
+            Button {
+                Task { await app.refreshSubscriptions() }
+            } label: {
+                Label(
+                    app.isRefreshingSubscriptions ? "正在刷新订阅" : "刷新全部订阅（\(app.repositoryURLs.count)）",
+                    systemImage: "arrow.triangle.2.circlepath"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(GXSecondaryButtonStyle())
+            .disabled(app.isRefreshingSubscriptions || app.repositoryURLs.isEmpty)
         }
         .gxCard(padding: 16)
     }
