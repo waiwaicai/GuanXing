@@ -426,10 +426,7 @@ final class AppModel {
             }
             return
         }
-        let candidates = trimmed
-            .components(separatedBy: CharacterSet(charactersIn: "\n\r,，;； \t"))
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let candidates = RepositoryInputParser.candidates(trimmed)
 
         guard !candidates.isEmpty else {
             importMessage = ImportAlert(title: "没有可导入的地址", message: "每行填一个配置地址，或直接粘贴整份 multi-repo JSON。")
@@ -479,7 +476,8 @@ final class AppModel {
 
     private func importRepositoryTree(_ root: String) async -> ImportSummary {
         var result = ImportSummary()
-        guard let rootURL = URLNormalizer.normalized(root, trimTrailingSlash: false) else {
+        let address = RepositoryInputParser.address(from: root)
+        guard let rootURL = URLNormalizer.normalized(address, trimTrailingSlash: false) else {
             result.failed = [root]
             return result
         }
