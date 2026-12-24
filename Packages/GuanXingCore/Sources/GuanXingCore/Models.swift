@@ -405,6 +405,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
     public var defaultSpeed: Double
     public var preferHighCompatibility: Bool
     public var autoRefreshSubscriptions: Bool
+    public var lastSubscriptionRefresh: Date?
     /// 已删除的内置源 ID。内置源可以删除，删除后不会被「更新内置源」重新加回来。
     public var removedBuiltinSourceIDs: [String]
     /// 用户当前采用的内置源目录版本，用于提示有新版可更新。
@@ -419,6 +420,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultSpeed: Double = 1.0,
         preferHighCompatibility: Bool = true,
         autoRefreshSubscriptions: Bool = true,
+        lastSubscriptionRefresh: Date? = nil,
         removedBuiltinSourceIDs: [String] = [],
         builtinCatalogVersion: String = BuiltinSources.catalogVersion,
         searchHistory: [String] = []
@@ -429,13 +431,15 @@ public struct AppSettings: Codable, Hashable, Sendable {
         self.defaultSpeed = defaultSpeed
         self.preferHighCompatibility = preferHighCompatibility
         self.autoRefreshSubscriptions = autoRefreshSubscriptions
+        self.lastSubscriptionRefresh = lastSubscriptionRefresh
         self.removedBuiltinSourceIDs = removedBuiltinSourceIDs
         self.builtinCatalogVersion = builtinCatalogVersion
         self.searchHistory = searchHistory
     }
 
     private enum CodingKeys: String, CodingKey {
-        case autoNext, rememberProgress, autoPlay, defaultSpeed, preferHighCompatibility, autoRefreshSubscriptions
+        case autoNext, rememberProgress, autoPlay, defaultSpeed, preferHighCompatibility
+        case autoRefreshSubscriptions, lastSubscriptionRefresh
         case removedBuiltinSourceIDs, builtinCatalogVersion, searchHistory
     }
 
@@ -447,6 +451,7 @@ public struct AppSettings: Codable, Hashable, Sendable {
         defaultSpeed = try c.decodeIfPresent(Double.self, forKey: .defaultSpeed) ?? 1.0
         preferHighCompatibility = try c.decodeIfPresent(Bool.self, forKey: .preferHighCompatibility) ?? true
         autoRefreshSubscriptions = try c.decodeIfPresent(Bool.self, forKey: .autoRefreshSubscriptions) ?? true
+        lastSubscriptionRefresh = try c.decodeIfPresent(Date.self, forKey: .lastSubscriptionRefresh)
         removedBuiltinSourceIDs = try c.decodeIfPresent([String].self, forKey: .removedBuiltinSourceIDs) ?? []
         builtinCatalogVersion = try c.decodeIfPresent(String.self, forKey: .builtinCatalogVersion)
             ?? "0"

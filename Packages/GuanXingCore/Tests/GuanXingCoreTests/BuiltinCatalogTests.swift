@@ -127,6 +127,7 @@ final class AppSettingsCompatibilityTests: XCTestCase {
         XCTAssertTrue(settings.rememberProgress)
         XCTAssertEqual(settings.defaultSpeed, 1.0)
         XCTAssertTrue(settings.autoRefreshSubscriptions)
+        XCTAssertNil(settings.lastSubscriptionRefresh)
         XCTAssertEqual(settings.removedBuiltinSourceIDs, [])
         XCTAssertEqual(settings.builtinCatalogVersion, "0")
     }
@@ -135,6 +136,7 @@ final class AppSettingsCompatibilityTests: XCTestCase {
         var settings = AppSettings()
         settings.removedBuiltinSourceIDs = ["builtin_ffzy"]
         settings.builtinCatalogVersion = "2026.10.01"
+        settings.lastSubscriptionRefresh = Date(timeIntervalSince1970: 1_800_000_000)
         let data = try JSONEncoder().encode(settings)
         let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
         XCTAssertEqual(decoded, settings)

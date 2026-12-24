@@ -21,7 +21,6 @@ final class AppModel {
     var isRefreshingSubscriptions = false
 
     private let store: PersistenceStore
-    private var lastAutomaticRefresh = Date.distantPast
 
     init(store: PersistenceStore = PersistenceStore()) {
         self.store = store
@@ -524,6 +523,8 @@ final class AppModel {
             importMessage = ImportAlert(title: "还没有订阅", message: "请先到导入中心添加单仓、多仓或网页清单。")
             return
         }
+        settings.lastSubscriptionRefresh = Date()
+        save()
         isRefreshingSubscriptions = true
         defer { isRefreshingSubscriptions = false }
         var total = ImportSummary()
@@ -540,9 +541,10 @@ final class AppModel {
     }
 
     func refreshSubscriptionsAutomaticallyIfNeeded() async {
-        guard settings.autoRefreshSubscriptions, !repositoryURLs.isEmpty,
-              Date().timeIntervalSince(lastAutomaticRefresh) >= 1800 else { return }
-        lastAutomaticRefresh = Date()
+        guard settings.autoRefreshSubscriptions, !repositoryURLs.isEmpty else { return }
+        let now = Date()
+        if let lastRefresh = settings.lastSubscriptionRefresh,
+           lastRefresh <= now, now.timeIntervalSince(lastRefresh) < 1800 { return }
         await refreshSubscriptions(showResult: false)
     }
 
