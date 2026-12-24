@@ -116,44 +116,72 @@ struct Index {
     };
   }
 
+  private isHttpUrl(url: string): boolean {
+    return url.startsWith('http://') || url.startsWith('https://');
+  }
+
+  private resolveUrl(origin: string, url: string): string {
+    if (this.isHttpUrl(url)) {
+      return url;
+    }
+    const schemeEnd = origin.indexOf('://');
+    const pathStart = origin.indexOf('/', schemeEnd + 3);
+    const host = pathStart >= 0 ? origin.substring(0, pathStart) : origin;
+    if (url.startsWith('/')) {
+      return host + url;
+    }
+    return origin.substring(0, origin.lastIndexOf('/') + 1) + url;
+  }
+
   private parseRepository(text: string, origin: string): ParsedRepository {
     const result: ParsedRepository = { sites: [], repositories: [], lives: [] };
     const trimmed = text.trim();
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       try {
-        const root = JSON.parse(trimmed) as Record<string, Object>;
-        const sites = root['sites'];
-        if (Array.isArray(sites)) {
-          for (const value of sites as Object[]) {
-            const map = value as Record<string, Object>;
-            const api = this.stringOf(map, 'api');
-            if (api.startsWith('http')) {
-              result.sites.push({ name: this.stringOf(map, 'name') || this.hostOf(api), api: api });
+        const parsed = JSON.parse(trimmed) as Object;
+        const roots = Array.isArray(parsed) ? parsed as Object[] : [parsed];
+        for (const entry of roots) {
+          const root = entry as Record<string, Object>;
+          const sites = root['sites'];
+          if (Array.isArray(sites)) {
+            for (const value of sites as Object[]) {
+              const map = value as Record<string, Object>;
+              const api = this.stringOf(map, 'api');
+              const type = this.stringOf(map, 'type');
+              const supported = type === '0' || type === '1' || api.includes('/provide/vod') || api.includes('/api.php');
+              if (this.isHttpUrl(api) && supported) {
+                result.sites.push({ name: this.stringOf(map, 'name') || this.hostOf(api), api: api });
+              }
             }
           }
-        }
-        const urls = root['urls'];
-        if (Array.isArray(urls)) {
-          for (const value of urls as Object[]) {
-            const map = value as Record<string, Object>;
-            const url = this.stringOf(map, 'url');
-            if (url.startsWith('http')) {
+          const urls = root['urls'];
+          if (Array.isArray(urls)) {
+            for (const value of urls as Object[]) {
+              const map = value as Record<string, Object>;
+              const url = this.resolveUrl(origin, this.stringOf(map, 'url'));
+              if (this.isHttpUrl(url)) {
+                result.repositories.push(url);
+              }
+            }
+          }
+          const lives = root['lives'];
+          if (Array.isArray(lives)) {
+            for (const value of lives as Object[]) {
+              const map = value as Record<string, Object>;
+              const api = this.resolveUrl(origin, this.stringOf(map, 'api') || this.stringOf(map, 'url'));
+              if (this.isHttpUrl(api)) {
+                result.lives.push(api);
+              }
+            }
+          }
+          if (root['list'] !== undefined) {
+            result.sites.push({ name: this.hostOf(origin), api: origin });
+          } else if (Array.isArray(parsed)) {
+            const url = this.resolveUrl(origin, this.stringOf(root, 'url') || this.stringOf(root, 'api'));
+            if (this.isHttpUrl(url)) {
               result.repositories.push(url);
             }
           }
-        }
-        const lives = root['lives'];
-        if (Array.isArray(lives)) {
-          for (const value of lives as Object[]) {
-            const map = value as Record<string, Object>;
-            const api = this.stringOf(map, 'api') || this.stringOf(map, 'url');
-            if (api.startsWith('http')) {
-              result.lives.push(api);
-            }
-          }
-        }
-        if (root['list'] !== undefined) {
-          result.sites.push({ name: this.hostOf(origin), api: origin });
         }
         return result;
       } catch (error) {
@@ -164,7 +192,7 @@ struct Index {
       let match = expression.exec(trimmed);
       while (match !== null) {
         const api = match[1].replace(/&amp;/g, '&');
-        result.sites.push({ name: this.hostOf(api), api: api });
+        result.repositories.push(api);
         match = expression.exec(trimmed);
       }
       return result;
@@ -175,10 +203,10 @@ struct Index {
       if (!clean.startsWith('http') && !clean.includes(',http')) {
         continue;
       }
-      const parts = clean.split(',');
-      const api = parts[parts.length - 1].trim();
-      if (api.startsWith('http')) {
-        result.sites.push({ name: parts.length > 1 ? parts[0] : this.hostOf(api), api: api });
+      const separator = clean.indexOf(',');
+      const api = (separator >= 0 ? clean.substring(separator + 1) : clean).trim();
+      if (this.isHttpUrl(api)) {
+        result.repositories.push(api);
       }
     }
     return result;
@@ -377,7 +405,7 @@ struct Index {
 
   private addRepository(): void {
     const url = this.inputUrl.trim();
-    if (!url.startsWith('http')) {
+    if (!this.isHttpUrl(url)) {
       this.status = '请输入有效的 http/https 仓库地址';
       return;
     }
