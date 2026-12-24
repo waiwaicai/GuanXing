@@ -38,6 +38,13 @@ final class SourceDeduplicatorTests: XCTestCase {
         )
     }
 
+    func testDifferentCMSSubpathsStayDistinct() {
+        XCTAssertNotEqual(
+            SourceDeduplicator.fingerprint(for: "https://a.com/one/api.php/provide/vod"),
+            SourceDeduplicator.fingerprint(for: "https://a.com/two/api.php/provide/vod")
+        )
+    }
+
     func testMergeSkipsDuplicatesAgainstExisting() {
         let existing = [source("老源", "https://a.com/api.php/provide/vod")]
         let incoming = [
