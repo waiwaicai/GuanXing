@@ -1,45 +1,27 @@
-import WebKit
-
+import GuanXingCore
 import SwiftUI
+import WebKit
 
 struct PrivateInterfaceView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("privateInterfaceEnabled") private var enabled = false
-    @AppStorage("privateInterfaceURLs") private var urlsData = Data()
+    @State private var store = PrivateCatalogStore()
+    @State private var snapshot = PrivateCatalogSnapshot()
     @State private var value = ""
     @State private var message: String?
     @State private var loading = false
     @State private var activeURL: String?
-
-    private var urls: [String] {
-        (try? JSONDecoder().decode([String].self, from: urlsData)) ?? []
-    }
 
     var body: some View {
         ZStack {
             GXTheme.background.ignoresSafeArea()
             VStack(spacing: 14) {
                 HStack {
-                    Button(action: { dismiss() }) {
-                        Image(systemName: "chevron.left")
-                            .font(.body.weight(.medium))
-                            .foregroundStyle(GXTheme.secondaryText)
-                            .frame(width: 32, height: 32)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("返回")
+                    iconButton("chevron.left") { dismiss() }
                     Spacer()
-                    if !urls.isEmpty {
-                        Button(action: updateAll) {
-                            Image(systemName: loading ? "arrow.triangle.2.circlepath" : "arrow.clockwise")
-                                .font(.caption)
-                                .foregroundStyle(GXTheme.secondaryText)
-                                .frame(width: 28, height: 28)
-                                .rotationEffect(.degrees(loading ? 360 : 0))
-                                .animation(loading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: loading)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(loading)
+                    if !snapshot.repositoryURLs.isEmpty {
+                        iconButton("arrow.clockwise") { refresh() }
+                            .disabled(loading)
                     }
                 }
                 HStack(spacing: 8) {
@@ -52,111 +34,184 @@ struct PrivateInterfaceView: View {
                         .padding(.horizontal, 12)
                         .frame(height: 38)
                         .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    Button(action: add) {
-                        Image(systemName: "plus")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(GXTheme.gold)
-                            .frame(width: 38, height: 38)
-                            .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    iconButton("plus", tint: GXTheme.gold) { add() }
+                        .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
                 }
-                Toggle("", isOn: $enabled)
-                    .labelsHidden()
-                    .tint(GXTheme.gold)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack {
+                    if loading { ProgressView().controlSize(.small).tint(GXTheme.gold) }
+                    Spacer()
+                    Toggle("", isOn: $enabled).labelsHidden().tint(GXTheme.gold)
+                }
                 if let message {
                     Text(message)
                         .font(.caption2)
                         .foregroundStyle(GXTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(urls, id: \.self) { url in
-                            HStack(spacing: 10) {
-                                Button {
-                                    enabled = true
-                                    activeURL = url
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "link")
-                                            .foregroundStyle(GXTheme.secondaryText)
-                                        Text(URL(string: url)?.host ?? url)
-                                            .font(.caption)
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption2)
-                                            .foregroundStyle(GXTheme.secondaryText)
+                List {
+                    if !snapshot.sources.isEmpty {
+                        Section {
+                            ForEach(snapshot.sources) { source in
+                                HStack(spacing: 10) {
+                                    Image(systemName: "play.rectangle")
+                                        .foregroundStyle(GXTheme.secondaryText)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(source.name).font(.caption).foregroundStyle(.white).lineLimit(1)
+                                        Text(source.host).font(.caption2).foregroundStyle(GXTheme.secondaryText).lineLimit(1)
                                     }
+                                    Spacer()
+                                    Toggle("", isOn: Binding(
+                                        get: { source.isEnabled },
+                                        set: { toggle(source, enabled: $0) }
+                                    )).labelsHidden().tint(GXTheme.gold)
                                 }
-                                .buttonStyle(.plain)
-                                Button { remove(url) } label: {
-                                    Image(systemName: "minus")
-                                        .foregroundStyle(GXTheme.danger.opacity(0.65))
-                                        .frame(width: 24, height: 24)
-                                }
-                                .buttonStyle(.plain)
+                                .listRowBackground(GXTheme.surface)
                             }
-                            .padding(12)
-                            .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .onDelete(perform: deleteSources)
                         }
                     }
+                    if !snapshot.liveSources.isEmpty {
+                        Section {
+                            ForEach(snapshot.liveSources) { source in
+                                HStack(spacing: 10) {
+                                    Image(systemName: "tv").foregroundStyle(GXTheme.secondaryText)
+                                    Text(source.name).font(.caption).foregroundStyle(.white).lineLimit(1)
+                                    Spacer()
+                                    Toggle("", isOn: Binding(
+                                        get: { source.isEnabled },
+                                        set: { toggle(source, enabled: $0) }
+                                    )).labelsHidden().tint(GXTheme.gold)
+                                }
+                                .listRowBackground(GXTheme.surface)
+                            }
+                            .onDelete(perform: deleteLiveSources)
+                        }
+                    }
+                    Section {
+                        ForEach(snapshot.repositoryURLs, id: \.self) { url in
+                            HStack(spacing: 10) {
+                                Button { activeURL = url } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "link").foregroundStyle(GXTheme.secondaryText)
+                                        Text(URL(string: url)?.host ?? url)
+                                            .font(.caption).foregroundStyle(.white).lineLimit(1)
+                                        Spacer()
+                                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(GXTheme.secondaryText)
+                                    }
+                                }.buttonStyle(.plain)
+                            }.listRowBackground(GXTheme.surface)
+                        }
+                        .onDelete(perform: deleteRepositories)
+                    }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .scrollIndicators(.hidden)
             }
             .padding(16)
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(isPresented: Binding(get: { activeURL != nil }, set: { if !$0 { activeURL = nil } })) {
-            if let activeURL {
-                PrivateWebView(urlString: activeURL)
-            }
+            if let activeURL { PrivateWebView(urlString: activeURL) }
         }
+        .onAppear { snapshot = store.load() }
     }
 
-    private func persist(_ values: [String]) {
-        if let data = try? JSONEncoder().encode(values) { urlsData = data }
+    private func iconButton(_ name: String, tint: Color = GXTheme.secondaryText, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
+
+    private func persist() { store.save(snapshot) }
 
     private func add() {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil else {
-            message = "无效链接"
-            return
-        }
-        var values = urls
-        if !values.contains(trimmed) { values.append(trimmed) }
-        persist(values)
+        let candidates = RepositoryInputParser.candidates(value)
+        guard !candidates.isEmpty else { return }
         value = ""
-        message = "✓"
-    }
-
-    private func remove(_ url: String) {
-        persist(urls.filter { $0 != url })
-        if urls.isEmpty { enabled = false }
-    }
-
-    private func updateAll() {
         loading = true
         message = nil
         Task {
-            var working = 0
-            for url in urls {
-                guard let target = URL(string: url) else { continue }
-                var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
-                request.timeoutInterval = 12
-                if let (_, response) = try? await URLSession.shared.data(for: request),
-                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                    working += 1
-                }
+            var total = PrivateImportResult()
+            var updated = snapshot
+            for candidate in candidates {
+                let importer = PrivateRepositoryImporter()
+                let imported = await importer.load(root: RepositoryInputParser.address(from: candidate), snapshot: updated)
+                updated = imported.0
+                total.added += imported.1.added
+                total.expanded += imported.1.expanded
+                total.duplicates += imported.1.duplicates
+                total.skipped += imported.1.skipped
+                total.failures.append(contentsOf: imported.1.failures)
             }
+            snapshot = updated
+            persist()
+            enabled = true
             loading = false
-            message = "✓ \(working)/\(urls.count)"
+            message = summary(total)
         }
+    }
+
+    private func refresh() {
+        loading = true
+        message = nil
+        Task {
+            var total = PrivateImportResult()
+            var updated = snapshot
+            for url in snapshot.repositoryURLs {
+                let imported = await PrivateRepositoryImporter().load(root: url, snapshot: updated)
+                updated = imported.0
+                total.added += imported.1.added
+                total.expanded += imported.1.expanded
+                total.duplicates += imported.1.duplicates
+                total.failures.append(contentsOf: imported.1.failures)
+            }
+            snapshot = updated
+            persist()
+            loading = false
+            message = summary(total)
+        }
+    }
+
+    private func summary(_ result: PrivateImportResult) -> String {
+        var text = "✓ \(result.added)"
+        if result.expanded > 0 { text += " · ↗ \(result.expanded)" }
+        if result.duplicates > 0 { text += " · = \(result.duplicates)" }
+        if result.failures.isEmpty { return text }
+        return text + " · ! \(result.failures.count)"
+    }
+
+    private func toggle(_ source: VodSource, enabled: Bool) {
+        guard let index = snapshot.sources.firstIndex(where: { $0.id == source.id }) else { return }
+        snapshot.sources[index].isEnabled = enabled
+        persist()
+    }
+
+    private func toggle(_ source: LiveSource, enabled: Bool) {
+        guard let index = snapshot.liveSources.firstIndex(where: { $0.id == source.id }) else { return }
+        snapshot.liveSources[index].isEnabled = enabled
+        persist()
+    }
+
+    private func deleteSources(at offsets: IndexSet) {
+        snapshot.sources.remove(atOffsets: offsets)
+        persist()
+    }
+
+    private func deleteLiveSources(at offsets: IndexSet) {
+        snapshot.liveSources.remove(atOffsets: offsets)
+        persist()
+    }
+
+    private func deleteRepositories(at offsets: IndexSet) {
+        snapshot.repositoryURLs.remove(atOffsets: offsets)
+        if snapshot.repositoryURLs.isEmpty { enabled = false }
+        persist()
     }
 }
 
