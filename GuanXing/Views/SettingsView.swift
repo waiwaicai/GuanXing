@@ -1,3 +1,4 @@
+
 import SwiftUI
 import GuanXingCore
 
@@ -5,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
     @State private var showResetConfirm = false
+    @State private var showPrivateInterface = false
 
     var body: some View {
         ScrollView {
@@ -20,6 +22,9 @@ struct SettingsView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
+        .fullScreenCover(isPresented: $showPrivateInterface) {
+            NavigationStack { PrivateInterfaceView() }
+        }
         .gxScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("恢复全部初始设置？", isPresented: $showResetConfirm, titleVisibility: .visible) {
@@ -191,6 +196,15 @@ struct SettingsView: View {
     }
 
     private var aboutSection: some View {
+        Button { showPrivateInterface = true } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(GXTheme.secondaryText.opacity(0.32))
+                .frame(width: 28, height: 24)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity, alignment: .trailing)
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "关于")
             actionCard(
