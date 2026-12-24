@@ -144,6 +144,32 @@ final class RepositoryImporterTests: XCTestCase {
         XCTAssertEqual(config?.report.format, "文本仓库目录")
     }
 
+    func testPlainTextRepositoryIndexReadsCommaNamedEntries() throws {
+        let text = """
+        第一仓,../configs/one.json
+        第二仓，https://b.example.com/two.txt
+        """
+        let config = RepositoryIndexParser.parse(text: text, baseURL: "https://example.com/repos/index.txt")
+        XCTAssertEqual(config?.repositoryURLs, [
+            "https://example.com/configs/one.json",
+            "https://b.example.com/two.txt"
+        ])
+    }
+
+    func testRepositoryInputParserPreservesNamedEntries() {
+        let named = "第一仓|||https://a.example.com/one.json"
+        let commaNamed = "第二仓,https://d.example.com/four.json"
+        let input = [named, "https://b.example.com/two.json,https://c.example.com/three.json", commaNamed].joined(separator: "\n")
+        XCTAssertEqual(RepositoryInputParser.candidates(input), [
+            named,
+            "https://b.example.com/two.json",
+            "https://c.example.com/three.json",
+            commaNamed
+        ])
+        XCTAssertEqual(RepositoryInputParser.address(from: named), "https://a.example.com/one.json")
+        XCTAssertEqual(RepositoryInputParser.address(from: commaNamed), "https://d.example.com/four.json")
+    }
+
     func testLiveTXTIsNotRepositoryIndex() throws {
         let text = """
         CCTV-1,https://live.example.com/cctv1.m3u8
@@ -244,6 +270,25 @@ final class LivePlaylistTests: XCTestCase {
         let result = LivePlaylist.parse(text, sourceID: "src", sourceName: "TXT")
 
         XCTAssertEqual(result?.channels.count, 2)
+    }
+
+    func testTXTRejectsRepositoryAndCMSReferences() {
+        let text = """
+        第一仓,https://example.com/one.json
+        聚合源,https://example.com/list.txt
+        CMS,https://example.com/api.php/provide/vod?ac=list
+        单仓,https://example.com/jsonlist?type=one
+        """
+        XCTAssertNil(LivePlaylist.detect(text))
+    }
+
+    func testTXTKeepsBareStreamURLs() {
+        let text = """
+        频道一,http://a.example.com:8080/cctv1
+        频道二,http://b.example.com/live
+        """
+        XCTAssertEqual(LivePlaylist.detect(text), .txt)
+        XCTAssertEqual(LivePlaylist.parse(text, sourceID: "src", sourceName: "TXT")?.channels.count, 2)
     }
 
     func testParseJSONChannelTable() {
