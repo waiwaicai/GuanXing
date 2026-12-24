@@ -138,8 +138,9 @@ struct Index {
   }
 
   private async fetchText(url: string): Promise<string> {
-    const client = http.createHttp();
+    let client: http.HttpRequest | undefined;
     try {
+      client = http.createHttp();
       const response = await client.request(url, {
         method: http.RequestMethod.GET,
         connectTimeout: 12000,
@@ -152,7 +153,7 @@ struct Index {
       }
       return response.result.toString();
     } finally {
-      client.destroy();
+      client?.destroy();
     }
   }
 
