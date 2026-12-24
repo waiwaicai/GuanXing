@@ -1,33 +1,10 @@
 import { http } from '@kit.NetworkKit';
 import { preferences } from '@kit.ArkData';
-
-interface SourceSite {
-  name: string;
-  api: string;
-}
-
-interface VideoItem {
-  id: string;
-  name: string;
-  pic: string;
-  remarks: string;
-  playUrl: string;
-}
+import { SourceParser, SourceSite, VideoItem, EpisodeItem, ParsedRepository } from '../utils/SourceParser';
 
 interface CategoryItem {
   id: string;
   name: string;
-}
-
-interface EpisodeItem {
-  name: string;
-  url: string;
-}
-
-interface ParsedRepository {
-  sites: SourceSite[];
-  repositories: string[];
-  lives: string[];
 }
 
 @Entry
@@ -49,29 +26,91 @@ struct Index {
   @State private liveChannels: VideoItem[] = [];
   @State private favorites: VideoItem[] = [];
   @State private showDetail: boolean = false;
-  @State private selected: VideoItem = { id: '', name: '', pic: '', remarks: '', playUrl: '' };
+  @State private selected: VideoItem = { id: '', name: '', pic: '', remarks: '', playUrl: '', sourceApi: '' };
   @State private episodes: EpisodeItem[] = [];
   @State private playUrl: string = '';
   private store?: preferences.Preferences;
   private selectionVersion: number = 0;
+  private homeVersion: number = 0;
+  private liveVersion: number = 0;
+  private refreshInProgress: boolean = false;
+  private refreshQueued: boolean = false;
 
   aboutToAppear(): void {
     this.store = preferences.getPreferencesSync(getContext(this), { name: 'guanxing' });
     const savedRepositories = this.store.getSync('repositories', '') as string;
     const savedFavorites = this.store.getSync('favorites', '[]') as string;
+    const savedSites = this.store.getSync('sites', '[]') as string;
+    const savedLives = this.store.getSync('liveRepositories', '[]') as string;
     if (savedRepositories.length > 0) {
       try {
-        this.repositories = JSON.parse(savedRepositories) as string[];
+        const parsed = JSON.parse(savedRepositories) as Object;
+        if (Array.isArray(parsed)) {
+          const valid: string[] = [];
+          for (const value of parsed as Object[]) {
+            if (typeof value === 'string' && SourceParser.isHttpUrl(value)) {
+              valid.push(value);
+            }
+          }
+          this.repositories = valid;
+        }
       } catch (error) {
         this.status = '仓库配置已恢复默认值';
       }
     }
     try {
-      this.favorites = JSON.parse(savedFavorites) as VideoItem[];
+      const parsed = JSON.parse(savedFavorites) as Object;
+      if (Array.isArray(parsed)) {
+        for (const value of parsed as Object[]) {
+          const map = value as Record<string, Object>;
+          const favorite = SourceParser.videoOf(value, SourceParser.stringOf(map, 'sourceApi'));
+          if (favorite.id.length > 0) {
+            this.favorites.push(favorite);
+          }
+        }
+      }
     } catch (error) {
       this.favorites = [];
     }
+    try {
+      const parsed = JSON.parse(savedSites) as Object;
+      if (Array.isArray(parsed)) {
+        for (const value of parsed as Object[]) {
+          const map = value as Record<string, Object>;
+          const api = SourceParser.stringOf(map, 'api');
+          if (SourceParser.isHttpUrl(api)) {
+            this.sites.push({ name: SourceParser.stringOf(map, 'name') || SourceParser.hostOf(api), api: api });
+          }
+        }
+      }
+      const savedApi = this.store.getSync('currentApi', '') as string;
+      if (this.sites.some((site: SourceSite) => site.api === savedApi)) {
+        this.currentApi = savedApi;
+      }
+    } catch (error) {
+      this.sites = [];
+    }
     this.refreshRepositories();
+    if (this.sites.length > 0 && this.currentApi.length > 0) {
+      this.loadHome();
+    }
+    if (savedLives.length > 0) {
+      this.restoreLiveChannels(savedLives);
+    }
+  }
+
+  private async restoreLiveChannels(savedLives: string): Promise<void> {
+    try {
+      const parsed = JSON.parse(savedLives) as Object;
+      if (Array.isArray(parsed)) {
+        for (const value of parsed as Object[]) {
+          if (typeof value === 'string' && await this.loadLive(value)) {
+            return;
+          }
+        }
+      }
+    } catch (error) {
+    }
   }
 
   private async fetchText(url: string): Promise<string> {
@@ -79,8 +118,8 @@ struct Index {
     try {
       const response = await client.request(url, {
         method: http.RequestMethod.GET,
-        connectTimeout: 15000,
-        readTimeout: 25000,
+        connectTimeout: 12000,
+        readTimeout: 18000,
         expectDataType: http.HttpDataType.STRING,
         header: { 'User-Agent': 'GuanXing/1.0 HarmonyOS' }
       });
@@ -94,134 +133,39 @@ struct Index {
   }
 
   private stringOf(map: Record<string, Object>, key: string): string {
-    const value = map[key];
-    if (value === undefined || value === null) {
-      return '';
-    }
-    return typeof value === 'string' ? value : String(value);
+    return SourceParser.stringOf(map, key);
   }
 
   private hostOf(url: string): string {
-    return url.replace(/^https?:\/\//, '').split('/')[0];
+    return SourceParser.hostOf(url);
   }
 
-  private videoOf(value: Object): VideoItem {
-    const map = value as Record<string, Object>;
-    return {
-      id: this.stringOf(map, 'vod_id') || this.stringOf(map, 'id') || this.stringOf(map, 'url'),
-      name: this.stringOf(map, 'vod_name') || this.stringOf(map, 'name') || '未命名',
-      pic: this.stringOf(map, 'vod_pic') || this.stringOf(map, 'pic'),
-      remarks: this.stringOf(map, 'vod_remarks') || this.stringOf(map, 'remarks'),
-      playUrl: this.stringOf(map, 'vod_play_url') || this.stringOf(map, 'url')
-    };
+  private videoOf(value: Object, sourceApi: string = ''): VideoItem {
+    return SourceParser.videoOf(value, sourceApi);
   }
 
   private isHttpUrl(url: string): boolean {
-    return url.startsWith('http://') || url.startsWith('https://');
-  }
-
-  private resolveUrl(origin: string, url: string): string {
-    if (this.isHttpUrl(url)) {
-      return url;
-    }
-    const schemeEnd = origin.indexOf('://');
-    const pathStart = origin.indexOf('/', schemeEnd + 3);
-    const host = pathStart >= 0 ? origin.substring(0, pathStart) : origin;
-    if (url.startsWith('/')) {
-      return host + url;
-    }
-    return origin.substring(0, origin.lastIndexOf('/') + 1) + url;
+    return SourceParser.isHttpUrl(url);
   }
 
   private parseRepository(text: string, origin: string): ParsedRepository {
-    const result: ParsedRepository = { sites: [], repositories: [], lives: [] };
-    const trimmed = text.trim();
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed) as Object;
-        const roots = Array.isArray(parsed) ? parsed as Object[] : [parsed];
-        for (const entry of roots) {
-          const root = entry as Record<string, Object>;
-          const sites = root['sites'];
-          if (Array.isArray(sites)) {
-            for (const value of sites as Object[]) {
-              const map = value as Record<string, Object>;
-              const api = this.stringOf(map, 'api');
-              const type = this.stringOf(map, 'type');
-              const supported = type === '0' || type === '1' || api.includes('/provide/vod') || api.includes('/api.php');
-              if (this.isHttpUrl(api) && supported) {
-                result.sites.push({ name: this.stringOf(map, 'name') || this.hostOf(api), api: api });
-              }
-            }
-          }
-          const urls = root['urls'];
-          if (Array.isArray(urls)) {
-            for (const value of urls as Object[]) {
-              const map = value as Record<string, Object>;
-              const url = this.resolveUrl(origin, this.stringOf(map, 'url'));
-              if (this.isHttpUrl(url)) {
-                result.repositories.push(url);
-              }
-            }
-          }
-          const lives = root['lives'];
-          if (Array.isArray(lives)) {
-            for (const value of lives as Object[]) {
-              const map = value as Record<string, Object>;
-              const api = this.resolveUrl(origin, this.stringOf(map, 'api') || this.stringOf(map, 'url'));
-              if (this.isHttpUrl(api)) {
-                result.lives.push(api);
-              }
-            }
-          }
-          if (root['list'] !== undefined) {
-            result.sites.push({ name: this.hostOf(origin), api: origin });
-          } else if (Array.isArray(parsed)) {
-            const url = this.resolveUrl(origin, this.stringOf(root, 'url') || this.stringOf(root, 'api'));
-            if (this.isHttpUrl(url)) {
-              result.repositories.push(url);
-            }
-          }
-        }
-        return result;
-      } catch (error) {
-      }
-    }
-    if (trimmed.includes('<html') || trimmed.includes('<input') || trimmed.includes('<!DOCTYPE')) {
-      const expression = /value=["'](https?:\/\/[^"']+)["']/g;
-      let match = expression.exec(trimmed);
-      while (match !== null) {
-        const api = match[1].replace(/&amp;/g, '&');
-        result.repositories.push(api);
-        match = expression.exec(trimmed);
-      }
-      return result;
-    }
-    const lines = trimmed.split(/\r?\n/);
-    for (const line of lines) {
-      const clean = line.trim();
-      if (!clean.startsWith('http') && !clean.includes(',http')) {
-        continue;
-      }
-      const separator = clean.indexOf(',');
-      const api = (separator >= 0 ? clean.substring(separator + 1) : clean).trim();
-      if (this.isHttpUrl(api)) {
-        result.repositories.push(api);
-      }
-    }
-    return result;
+    return SourceParser.parseRepository(text, origin);
   }
 
   private async refreshRepositories(): Promise<void> {
-    if (this.loading) {
+    if (this.refreshInProgress) {
+      this.refreshQueued = true;
       return;
     }
+    this.refreshInProgress = true;
+    this.homeVersion++;
     this.loading = true;
     this.status = '正在自动更新仓库与影视源';
     const collected: SourceSite[] = [];
+    const collectedLives: string[] = [];
     const pending: string[] = this.repositories.slice();
     const visited: string[] = [];
-    let liveUrl = '';
+    const previousApi = this.currentApi;
     try {
       while (pending.length > 0 && visited.length < 30) {
         const url = pending.shift() as string;
@@ -241,33 +185,55 @@ struct Index {
               pending.push(repository);
             }
           }
-          if (liveUrl.length === 0 && parsed.lives.length > 0) {
-            liveUrl = parsed.lives[0];
+          for (const live of parsed.lives) {
+            if (!collectedLives.includes(live)) {
+              collectedLives.push(live);
+            }
           }
         } catch (error) {
         }
       }
       if (collected.length > 0) {
         this.sites = collected;
+        this.store?.putSync('sites', JSON.stringify(collected));
+        this.store?.flush();
       }
       if (this.sites.length > 0) {
         let loaded = false;
-        for (const site of this.sites) {
+        const candidates = this.sites.slice(0, 6);
+        for (const site of candidates) {
           this.currentApi = site.api;
-          if (await this.loadHome()) {
+          if (await this.loadHome('', '', true)) {
             loaded = true;
             break;
           }
+        }
+        if (!loaded) {
+          this.currentApi = this.sites.some((site: SourceSite) => site.api === previousApi) ? previousApi : '';
+        } else {
+          this.store?.putSync('currentApi', this.currentApi);
+          this.store?.flush();
         }
         this.status = loaded ? '已更新 ' + this.sites.length.toString() + ' 条影视线路' : '线路暂时不可用，已保留仓库，可稍后更新';
       } else {
         this.status = '未读取到线路，请检查网络或更换仓库';
       }
-      if (liveUrl.length > 0) {
-        await this.loadLive(liveUrl);
+      if (collectedLives.length > 0) {
+        this.store?.putSync('liveRepositories', JSON.stringify(collectedLives));
+        this.store?.flush();
+        for (const liveUrl of collectedLives.slice(0, 4)) {
+          if (await this.loadLive(liveUrl)) {
+            break;
+          }
+        }
       }
     } finally {
+      this.refreshInProgress = false;
       this.loading = false;
+    }
+    if (this.refreshQueued) {
+      this.refreshQueued = false;
+      await this.refreshRepositories();
     }
   }
 
@@ -275,10 +241,12 @@ struct Index {
     return api + (api.includes('?') ? '&' : '?') + query;
   }
 
-  private async loadHome(category: string = '', search: string = ''): Promise<boolean> {
-    if (this.currentApi.length === 0) {
+  private async loadHome(category: string = '', search: string = '', fromRefresh: boolean = false): Promise<boolean> {
+    if (this.currentApi.length === 0 || (this.refreshInProgress && !fromRefresh)) {
       return false;
     }
+    const api = this.currentApi;
+    const requestVersion = ++this.homeVersion;
     this.loading = true;
     try {
       let query = 'ac=detail&pg=1';
@@ -288,7 +256,10 @@ struct Index {
       if (search.length > 0) {
         query += '&wd=' + encodeURIComponent(search);
       }
-      const root = JSON.parse(await this.fetchText(this.apiUrl(this.currentApi, query))) as Record<string, Object>;
+      const root = JSON.parse(await this.fetchText(this.apiUrl(api, query))) as Record<string, Object>;
+      if (requestVersion !== this.homeVersion || api !== this.currentApi) {
+        return false;
+      }
       const classList = root['class'];
       if (!search && Array.isArray(classList)) {
         const nextCategories: CategoryItem[] = [{ id: '', name: '最新' }];
@@ -302,61 +273,40 @@ struct Index {
         this.categories = nextCategories;
       }
       const list = root['list'];
-      this.videos = Array.isArray(list) ? (list as Object[]).map((value: Object) => this.videoOf(value)) : [];
+      this.videos = Array.isArray(list) ? (list as Object[]).map((value: Object) => this.videoOf(value, api)) : [];
       if (this.videos.length === 0) {
         this.status = '当前线路没有匹配内容，可切换其他线路';
       }
-      return true;
+      return Array.isArray(list) && (!fromRefresh || this.videos.length > 0);
     } catch (error) {
-      this.status = '线路读取失败：' + String(error);
-      this.videos = [];
+      if (requestVersion === this.homeVersion && api === this.currentApi) {
+        this.status = '线路读取失败：' + String(error);
+        this.videos = [];
+      }
       return false;
     } finally {
-      this.loading = false;
+      if (requestVersion === this.homeVersion && !this.refreshInProgress) {
+        this.loading = false;
+      }
     }
   }
 
-  private async loadLive(url: string): Promise<void> {
+  private async loadLive(url: string): Promise<boolean> {
+    const requestVersion = ++this.liveVersion;
     try {
       const text = await this.fetchText(url);
-      const channels: VideoItem[] = [];
-      if (text.includes('#EXTM3U')) {
-        const lines = text.split(/\r?\n/);
-        for (let index = 0; index < lines.length - 1; index++) {
-          if (lines[index].startsWith('#EXTINF')) {
-            const parts = lines[index].split(',');
-            const stream = lines[index + 1].trim();
-            if (stream.startsWith('http')) {
-              channels.push({ id: stream, name: parts[parts.length - 1], pic: '', remarks: '直播', playUrl: stream });
-            }
-          }
-        }
-      } else {
-        const root = JSON.parse(text) as Record<string, Object>;
-        const list = root['list'];
-        if (Array.isArray(list)) {
-          for (const value of list as Object[]) {
-            channels.push(this.videoOf(value));
-          }
-        }
+      const channels = SourceParser.parseLive(text);
+      if (channels.length > 0 && requestVersion === this.liveVersion) {
+        this.liveChannels = channels;
+        return true;
       }
-      this.liveChannels = channels;
     } catch (error) {
     }
+    return false;
   }
 
   private parseEpisodes(raw: string): EpisodeItem[] {
-    const result: EpisodeItem[] = [];
-    const firstSource = raw.split('$$$')[0];
-    for (const item of firstSource.split('#')) {
-      const separator = item.lastIndexOf('$');
-      if (separator > 0) {
-        result.push({ name: item.substring(0, separator), url: item.substring(separator + 1) });
-      } else if (item.startsWith('http')) {
-        result.push({ name: '播放', url: item });
-      }
-    }
-    return result;
+    return SourceParser.parseEpisodes(raw);
   }
 
   private async selectVideo(item: VideoItem): Promise<void> {
@@ -365,15 +315,16 @@ struct Index {
     this.showDetail = true;
     this.playUrl = '';
     this.episodes = this.parseEpisodes(item.playUrl);
-    if (this.episodes.length === 0 && this.tab !== 1 && this.currentApi.length > 0) {
+    const detailApi = item.sourceApi || this.currentApi;
+    if (this.episodes.length === 0 && this.tab !== 1 && detailApi.length > 0) {
       try {
-        const root = JSON.parse(await this.fetchText(this.apiUrl(this.currentApi, 'ac=detail&ids=' + encodeURIComponent(item.id)))) as Record<string, Object>;
+        const root = JSON.parse(await this.fetchText(this.apiUrl(detailApi, 'ac=detail&ids=' + encodeURIComponent(item.id)))) as Record<string, Object>;
         const list = root['list'];
         if (selectionVersion !== this.selectionVersion) {
           return;
         }
         if (Array.isArray(list) && list.length > 0) {
-          this.selected = this.videoOf(list[0]);
+          this.selected = this.videoOf(list[0], detailApi);
           this.episodes = this.parseEpisodes(this.selected.playUrl);
         }
       } catch (error) {
@@ -551,6 +502,7 @@ struct Index {
                     this.repositories = this.repositories.filter((item: string) => item !== repository);
                     this.store?.putSync('repositories', JSON.stringify(this.repositories));
                     this.store?.flush();
+                    this.refreshRepositories();
                   });
                 }
                 .width('100%')
@@ -567,6 +519,8 @@ struct Index {
                   .backgroundColor(this.currentApi === site.api ? '#635BFF' : '#202633')
                   .onClick(() => {
                     this.currentApi = site.api;
+                    this.store?.putSync('currentApi', site.api);
+                    this.store?.flush();
                     this.tab = 0;
                     this.loadHome();
                   });

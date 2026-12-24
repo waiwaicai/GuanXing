@@ -188,6 +188,14 @@ Button 接走。现在两处都改成 `Color.clear` 定尺寸 + `overlay` 装图
 7. 支持远程 TXT 仓库目录：每行一个地址或 `名称|||地址`，可递归展开直接 CMS、单仓、聚合仓和直播订阅。
 8. 自动订阅刷新的 30 分钟节流跨启动持久化，手动刷新也会计入，避免重复拉取。
 
+## HarmonyOS NEXT
+
+- harmony/ 提供纯血鸿蒙 ArkUI 工程，包含影视搜索、分类、详情选集、直播、收藏和仓库管理。
+- 默认订阅聚玩盒子单仓与多仓目录，支持递归展开 JSON / JSONC / Base64 / TXT / HTML，以及 TVBox、LibreTV 和接口目录格式。
+- 启动及手动更新时刷新线路；仓库、线路、当前源、直播订阅和收藏保存在本机，刷新失败保留已有配置。
+- GitHub Actions 的 HarmonyOS HAP Build 工作流先运行解析回归测试，再生成未签名 HAP；下载 GuanXing-HarmonyOS-unsigned-hap 后需使用自己的证书签名安装。
+- 本地解析测试命令：npx --yes tsx@4.23.16 --test harmony/tests/SourceParser.test.ts。
+
 ## 已知限制
 
 - 未签名 IPA 由 GitHub Actions 的 macOS + Xcode 构建；本地手势、布局与播放体验仍需在真机验收。
