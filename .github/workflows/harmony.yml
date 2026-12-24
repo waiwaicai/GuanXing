@@ -1,0 +1,77 @@
+name: HarmonyOS HAP Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-hap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+
+      - name: Cache Command Line Tools
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: command-line-tools
+          key: harmony-command-line-tools-6.1.0.816
+
+      - name: Download Command Line Tools
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --retry 3 --output tools.zip https://github.com/Okysu/harmony-auto-build/releases/download/commandline-tools-linux-x64-6.1.0.816/commandline-tools-linux-x64-6.1.0.816.zip
+          unzip -tq tools.zip
+          unzip -q tools.zip
+          rm tools.zip
+
+      - name: Configure HarmonyOS SDK
+        run: |
+          tools_dir="$PWD/command-line-tools"
+          echo "hwsdk.dir=$tools_dir/sdk" > harmony/local.properties
+          echo "$tools_dir/bin" >> "$GITHUB_PATH"
+          echo "OHPM_HOME=$tools_dir/ohpm" >> "$GITHUB_ENV"
+          echo "HOS_SDK_HOME=$tools_dir/sdk" >> "$GITHUB_ENV"
+          chmod -R +x "$tools_dir/bin"
+          mkdir -p harmony/AppScope/resources/base/media harmony/entry/src/main/resources/base/media
+          cp GuanXing/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png harmony/AppScope/resources/base/media/app_icon.png
+          cp GuanXing/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png harmony/entry/src/main/resources/base/media/entry_icon.png
+
+      - name: Install project dependencies
+        working-directory: harmony
+        run: ohpm install
+
+      - name: Install entry dependencies
+        working-directory: harmony/entry
+        run: ohpm install
+
+      - name: Build unsigned HAP
+        working-directory: harmony
+        run: hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon --stacktrace
+
+      - name: Verify HAP
+        run: |
+          hap_path=$(find harmony/entry/build -type f -name '*-unsigned.hap' | head -n 1)
+          test -n "$hap_path"
+          unzip -tq "$hap_path"
+          cp "$hap_path" GuanXing-HarmonyOS-unsigned.hap
+          sha256sum GuanXing-HarmonyOS-unsigned.hap
+
+      - name: Upload unsigned HAP
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuanXing-HarmonyOS-unsigned-hap
+          path: GuanXing-HarmonyOS-unsigned.hap
+          if-no-files-found: error
