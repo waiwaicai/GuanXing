@@ -134,7 +134,7 @@ struct PrivateRepositoryImporter {
             snapshot.liveSources[index].name = updated.name
             snapshot.liveSources[index].epg = updated.epg
         }
-        var liveURLs = Set(snapshot.liveSources.map(.url))
+        var liveURLs = Set(snapshot.liveSources.map { $0.url })
         for source in config.liveSources where liveURLs.insert(source.url).inserted {
             snapshot.liveSources.append(source)
             result.added += 1
