@@ -53,6 +53,7 @@ struct Index {
   @State private episodes: EpisodeItem[] = [];
   @State private playUrl: string = '';
   private store?: preferences.Preferences;
+  private selectionVersion: number = 0;
 
   aboutToAppear(): void {
     this.store = preferences.getPreferencesSync(getContext(this), { name: 'guanxing' });
@@ -80,6 +81,7 @@ struct Index {
         method: http.RequestMethod.GET,
         connectTimeout: 15000,
         readTimeout: 25000,
+        expectDataType: http.HttpDataType.STRING,
         header: { 'User-Agent': 'GuanXing/1.0 HarmonyOS' }
       });
       if (response.responseCode < 200 || response.responseCode >= 400) {
@@ -217,11 +219,19 @@ struct Index {
         } catch (error) {
         }
       }
-      this.sites = collected;
+      if (collected.length > 0) {
+        this.sites = collected;
+      }
       if (this.sites.length > 0) {
-        this.currentApi = this.sites[0].api;
-        await this.loadHome();
-        this.status = '已更新 ' + this.sites.length.toString() + ' 条影视线路';
+        let loaded = false;
+        for (const site of this.sites) {
+          this.currentApi = site.api;
+          if (await this.loadHome()) {
+            loaded = true;
+            break;
+          }
+        }
+        this.status = loaded ? '已更新 ' + this.sites.length.toString() + ' 条影视线路' : '线路暂时不可用，已保留仓库，可稍后更新';
       } else {
         this.status = '未读取到线路，请检查网络或更换仓库';
       }
@@ -237,9 +247,9 @@ struct Index {
     return api + (api.includes('?') ? '&' : '?') + query;
   }
 
-  private async loadHome(category: string = '', search: string = ''): Promise<void> {
+  private async loadHome(category: string = '', search: string = ''): Promise<boolean> {
     if (this.currentApi.length === 0) {
-      return;
+      return false;
     }
     this.loading = true;
     try {
@@ -268,9 +278,11 @@ struct Index {
       if (this.videos.length === 0) {
         this.status = '当前线路没有匹配内容，可切换其他线路';
       }
+      return true;
     } catch (error) {
       this.status = '线路读取失败：' + String(error);
       this.videos = [];
+      return false;
     } finally {
       this.loading = false;
     }
@@ -320,6 +332,7 @@ struct Index {
   }
 
   private async selectVideo(item: VideoItem): Promise<void> {
+    const selectionVersion = ++this.selectionVersion;
     this.selected = item;
     this.showDetail = true;
     this.playUrl = '';
@@ -328,12 +341,17 @@ struct Index {
       try {
         const root = JSON.parse(await this.fetchText(this.apiUrl(this.currentApi, 'ac=detail&ids=' + encodeURIComponent(item.id)))) as Record<string, Object>;
         const list = root['list'];
+        if (selectionVersion !== this.selectionVersion) {
+          return;
+        }
         if (Array.isArray(list) && list.length > 0) {
           this.selected = this.videoOf(list[0]);
           this.episodes = this.parseEpisodes(this.selected.playUrl);
         }
       } catch (error) {
-        this.status = '详情读取失败，请稍后重试';
+        if (selectionVersion === this.selectionVersion) {
+          this.status = '详情读取失败，请稍后重试';
+        }
       }
     }
     if (this.episodes.length > 0) {
@@ -554,6 +572,7 @@ struct Index {
           Row() {
             Button('‹ 返回').type(ButtonType.Normal).backgroundColor(Color.Transparent).fontColor(Color.White)
               .onClick(() => {
+                this.selectionVersion++;
                 this.showDetail = false;
                 this.playUrl = '';
               });
