@@ -24,6 +24,8 @@ struct SettingsView: View {
         .scrollIndicators(.hidden)
         .fullScreenCover(isPresented: $showPrivateInterface) {
             NavigationStack { PrivateInterfaceView() }
+                .environment(app)
+                .environment(router)
         }
         .gxScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
