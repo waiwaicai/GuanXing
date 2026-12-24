@@ -20,7 +20,7 @@ final class PrivateRepositoryImporterTests: XCTestCase {
             default: throw URLError(.badURL)
             }
         }
-        let importer = PrivateRepositoryImporter(loader: loader)
+        let importer = await PrivateRepositoryImporter(loader: loader)
         let first = await importer.load(root: "https://example.com/many.json", snapshot: PrivateCatalogSnapshot())
         let second = await importer.load(root: "https://example.com/many.json", snapshot: first.0)
         XCTAssertEqual(second.0.sources.count, 1)
@@ -37,7 +37,7 @@ final class PrivateRepositoryImporterTests: XCTestCase {
             sources: [VodSource(id: "site_1", name: "new", api: "https://example.com/api", origin: .imported)],
             liveSources: [], report: ImportReport(format: "test", sourceCount: 1, liveCount: 0)
         )
-        let importer = PrivateRepositoryImporter { _ in config }
+        let importer = await PrivateRepositoryImporter { _ in config }
         let result = await importer.load(root: "https://example.com/root.json", snapshot: snapshot)
         XCTAssertEqual(result.0.sources[0].name, "new")
         XCTAssertFalse(result.0.sources[0].isEnabled)
