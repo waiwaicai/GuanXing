@@ -29,7 +29,7 @@ jobs:
 
       - name: Cache Command Line Tools
         id: tools-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: command-line-tools
           key: harmony-command-line-tools-6.1.0.816
