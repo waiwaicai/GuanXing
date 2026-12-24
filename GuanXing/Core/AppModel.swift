@@ -16,6 +16,7 @@ final class AppModel {
     var repositoryURLs: [String]
 
     var isReady = false
+    var isIsolated = false
     var importMessage: ImportAlert?
     var isRefreshingHealth = false
     var isRefreshingSubscriptions = false
@@ -46,6 +47,7 @@ final class AppModel {
     }
 
     func save() {
+        guard !isIsolated else { return }
         store.save(PersistenceStore.Snapshot(
             sources: sources,
             liveSources: liveSources,
