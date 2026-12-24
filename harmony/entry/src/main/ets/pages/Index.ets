@@ -36,12 +36,36 @@ struct Index {
   private refreshInProgress: boolean = false;
   private refreshQueued: boolean = false;
 
+  private readPreference(key: string, fallback: string): string {
+    try {
+      return (this.store?.getSync(key, fallback) ?? fallback) as string;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
+  private savePreference(key: string, value: string): void {
+    try {
+      this.store?.putSync(key, value);
+      this.store?.flush();
+    } catch (error) {
+      this.status = '本机配置保存失败，请检查存储空间';
+    }
+  }
+
   aboutToAppear(): void {
-    this.store = preferences.getPreferencesSync(getContext(this), { name: 'guanxing' });
-    const savedRepositories = this.store.getSync('repositories', '') as string;
-    const savedFavorites = this.store.getSync('favorites', '[]') as string;
-    const savedSites = this.store.getSync('sites', '[]') as string;
-    const savedLives = this.store.getSync('liveRepositories', '[]') as string;
+    try {
+      const context = this.getUIContext().getHostContext();
+      if (context) {
+        this.store = preferences.getPreferencesSync(context, { name: 'guanxing' });
+      }
+    } catch (error) {
+      this.status = '本机配置不可用，已使用默认设置';
+    }
+    const savedRepositories = this.readPreference('repositories', '');
+    const savedFavorites = this.readPreference('favorites', '[]');
+    const savedSites = this.readPreference('sites', '[]');
+    const savedLives = this.readPreference('liveRepositories', '[]');
     if (savedRepositories.length > 0) {
       try {
         const parsed = JSON.parse(savedRepositories) as Object;
@@ -83,7 +107,7 @@ struct Index {
           }
         }
       }
-      const savedApi = this.store.getSync('currentApi', '') as string;
+      const savedApi = this.readPreference('currentApi', '');
       if (this.sites.some((site: SourceSite) => site.api === savedApi)) {
         this.currentApi = savedApi;
       }
@@ -195,8 +219,7 @@ struct Index {
       }
       if (collected.length > 0) {
         this.sites = collected;
-        this.store?.putSync('sites', JSON.stringify(collected));
-        this.store?.flush();
+        this.savePreference('sites', JSON.stringify(collected));
       }
       if (this.sites.length > 0) {
         let loaded = false;
@@ -211,16 +234,14 @@ struct Index {
         if (!loaded) {
           this.currentApi = this.sites.some((site: SourceSite) => site.api === previousApi) ? previousApi : '';
         } else {
-          this.store?.putSync('currentApi', this.currentApi);
-          this.store?.flush();
+          this.savePreference('currentApi', this.currentApi);
         }
         this.status = loaded ? '已更新 ' + this.sites.length.toString() + ' 条影视线路' : '线路暂时不可用，已保留仓库，可稍后更新';
       } else {
         this.status = '未读取到线路，请检查网络或更换仓库';
       }
       if (collectedLives.length > 0) {
-        this.store?.putSync('liveRepositories', JSON.stringify(collectedLives));
-        this.store?.flush();
+        this.savePreference('liveRepositories', JSON.stringify(collectedLives));
         for (const liveUrl of collectedLives.slice(0, 4)) {
           if (await this.loadLive(liveUrl)) {
             break;
@@ -339,8 +360,7 @@ struct Index {
   }
 
   private saveFavorites(): void {
-    this.store?.putSync('favorites', JSON.stringify(this.favorites));
-    this.store?.flush();
+    this.savePreference('favorites', JSON.stringify(this.favorites));
   }
 
   private toggleFavorite(): void {
@@ -363,8 +383,7 @@ struct Index {
     if (!this.repositories.includes(url)) {
       this.repositories.push(url);
       this.repositories = this.repositories.slice();
-      this.store?.putSync('repositories', JSON.stringify(this.repositories));
-      this.store?.flush();
+      this.savePreference('repositories', JSON.stringify(this.repositories));
     }
     this.inputUrl = '';
     this.refreshRepositories();
@@ -500,8 +519,7 @@ struct Index {
                   Text(repository).fontSize(12).fontColor('#C7CEDD').layoutWeight(1).maxLines(2);
                   Button('删除').type(ButtonType.Normal).fontSize(12).backgroundColor('#48252B').onClick(() => {
                     this.repositories = this.repositories.filter((item: string) => item !== repository);
-                    this.store?.putSync('repositories', JSON.stringify(this.repositories));
-                    this.store?.flush();
+                    this.savePreference('repositories', JSON.stringify(this.repositories));
                     this.refreshRepositories();
                   });
                 }
@@ -519,8 +537,7 @@ struct Index {
                   .backgroundColor(this.currentApi === site.api ? '#635BFF' : '#202633')
                   .onClick(() => {
                     this.currentApi = site.api;
-                    this.store?.putSync('currentApi', site.api);
-                    this.store?.flush();
+                    this.savePreference('currentApi', site.api);
                     this.tab = 0;
                     this.loadHome();
                   });
