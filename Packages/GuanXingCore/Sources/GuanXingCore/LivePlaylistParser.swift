@@ -155,7 +155,7 @@ public enum LivePlaylist {
             for part in parts.dropFirst() {
                 for piece in part.components(separatedBy: "#") {
                     let candidate = piece.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if isHTTPURL(candidate) { urls.append(candidate) }
+                    if isHTTPURL(candidate), !isConfigurationURL(candidate) { urls.append(candidate) }
                 }
             }
             guard let first = urls.first,
@@ -192,7 +192,7 @@ public enum LivePlaylist {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("#") { continue }
             let parts = split(line)
-            if parts.count >= 2, isHTTPURL(parts[1]) { sawChannel = true }
+            if parts.count >= 2, isHTTPURL(parts[1]), !isConfigurationURL(parts[1]) { sawChannel = true }
             if line.lowercased().contains(genreMarker), sawChannel { break }
         }
         return sawChannel
@@ -368,6 +368,14 @@ public enum LivePlaylist {
         line.components(separatedBy: ",").map {
             $0.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+    }
+
+    static func isConfigurationURL(_ value: String) -> Bool {
+        let lower = value.lowercased()
+        guard isHTTPURL(value) else { return false }
+        let path = lower.components(separatedBy: CharacterSet(charactersIn: "?#")).first ?? lower
+        if path.contains("/api.php/provide/vod") || path.contains("/jsonlist") { return true }
+        return [".json", ".txt", ".m3u"].contains { path.hasSuffix($0) }
     }
 
     static func isHTTPURL(_ value: String) -> Bool {
