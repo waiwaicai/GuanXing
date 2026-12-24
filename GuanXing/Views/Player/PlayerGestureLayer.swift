@@ -1,3 +1,4 @@
+
 import AVFoundation
 import MediaPlayer
 import SwiftUI
@@ -185,7 +186,6 @@ struct PlayerGestureLayer: View {
 enum SystemVolume {
     private static let volumeView: MPVolumeView = {
         let view = MPVolumeView(frame: CGRect(x: -3000, y: -3000, width: 1, height: 1))
-        view.showsRouteButton = false
         view.showsVolumeSlider = true
         return view
     }()
