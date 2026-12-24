@@ -1,21 +1,28 @@
+
 import Foundation
 
-struct PrivateCatalogSnapshot: Codable {
-    var sources: [VodSource] = []
-    var liveSources: [LiveSource] = []
-    var repositoryURLs: [String] = []
+public struct PrivateCatalogSnapshot: Codable {
+    public var sources: [VodSource] = []
+    public var liveSources: [LiveSource] = []
+    public var repositoryURLs: [String] = []
+
+    public init(sources: [VodSource] = [], liveSources: [LiveSource] = [], repositoryURLs: [String] = []) {
+        self.sources = sources
+        self.liveSources = liveSources
+        self.repositoryURLs = repositoryURLs
+    }
 }
 
 @MainActor
-final class PrivateCatalogStore {
+public final class PrivateCatalogStore {
     private let defaults: UserDefaults
     private let key = "privateCatalogSnapshot"
 
-    init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
-    func load() -> PrivateCatalogSnapshot {
+    public func load() -> PrivateCatalogSnapshot {
         guard let data = defaults.data(forKey: key),
               let snapshot = try? JSONDecoder().decode(PrivateCatalogSnapshot.self, from: data) else {
             return PrivateCatalogSnapshot()
@@ -23,31 +30,39 @@ final class PrivateCatalogStore {
         return snapshot
     }
 
-    func save(_ snapshot: PrivateCatalogSnapshot) {
+    public func save(_ snapshot: PrivateCatalogSnapshot) {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         defaults.set(data, forKey: key)
     }
 
-    func remove(_ url: String) {
+    public func remove(_ url: String) {
         var snapshot = load()
         snapshot.repositoryURLs.removeAll { $0 == url }
         save(snapshot)
     }
 }
 
-struct PrivateImportResult {
-    var added = 0
-    var expanded = 0
-    var duplicates = 0
-    var skipped = 0
-    var failures: [String] = []
+public struct PrivateImportResult {
+    public var added = 0
+    public var expanded = 0
+    public var duplicates = 0
+    public var skipped = 0
+    public var failures: [String] = []
+
+    public init() {}
 }
 
 @MainActor
-struct PrivateRepositoryImporter {
+public struct PrivateRepositoryImporter {
     let maximumDepth: Int
     let maximumConfigurations: Int
     let loader: (String) async throws -> ImportedConfig
+
+    public init() {
+        self.maximumDepth = 3
+        self.maximumConfigurations = 80
+        self.loader = { try await ConfigLoader.load(urlString: $0, timeout: 15) }
+    }
 
     init(
         maximumDepth: Int = 3,
@@ -61,7 +76,7 @@ struct PrivateRepositoryImporter {
         self.loader = loader
     }
 
-    func load(root: String, snapshot: PrivateCatalogSnapshot) async -> (PrivateCatalogSnapshot, PrivateImportResult) {
+    public func load(root: String, snapshot: PrivateCatalogSnapshot) async -> (PrivateCatalogSnapshot, PrivateImportResult) {
         var snapshot = snapshot
         var result = PrivateImportResult()
         guard let rootURL = URLNormalizer.normalized(root, trimTrailingSlash: false) else {
