@@ -152,6 +152,8 @@ struct Index {
         throw new Error('HTTP ' + response.responseCode.toString());
       }
       return response.result.toString();
+    } catch (error) {
+      throw new Error('网络请求失败：' + String(error));
     } finally {
       client?.destroy();
     }
