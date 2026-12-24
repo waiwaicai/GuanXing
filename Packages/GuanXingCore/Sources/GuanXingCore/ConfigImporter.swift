@@ -501,7 +501,8 @@ enum RepositoryIndexParser {
             guard !trimmed.hasPrefix("{"), !trimmed.hasPrefix("["),
                   !trimmed.uppercased().hasPrefix("#EXTM3U"),
                   !trimmed.uppercased().hasPrefix("#EXTINF"),
-                  !trimmed.contains("#genre#") else { return nil }
+                  !trimmed.contains("#genre#"),
+                  LivePlaylist.detect(trimmed) == nil else { return nil }
             for line in trimmed.components(separatedBy: .newlines) {
                 let value = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !value.isEmpty, !value.hasPrefix("#"), !value.hasPrefix("//") else { continue }
@@ -535,6 +536,8 @@ enum RepositoryIndexParser {
         if let separator = value.range(of: "|||", options: .backwards) {
             value = String(value[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
         } else if requireRepositoryLike {
+            let extracted = RepositoryInputParser.address(from: value)
+            if extracted != value { value = extracted }
             guard !value.contains(","), !value.contains("，") else { return }
             let lower = value.lowercased()
             let isRelative = value.hasPrefix("/") || value.hasPrefix("./") || value.hasPrefix("../")
@@ -547,5 +550,35 @@ enum RepositoryIndexParser {
         guard let url = URLNormalizer.resolve(value, base: baseURL, trimTrailingSlash: false),
               !output.contains(url) else { return }
         output.append(url)
+    }
+}
+
+public enum RepositoryInputParser {
+    public static func candidates(_ rawText: String) -> [String] {
+        rawText.components(separatedBy: .newlines).flatMap { rawLine -> [String] in
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !line.isEmpty else { return [] }
+            if line.contains("|||") || address(from: line) != line { return [line] }
+            return line.components(separatedBy: CharacterSet(charactersIn: ",，;； \t"))
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+    }
+
+    public static func address(from candidate: String) -> String {
+        let value = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let separator = value.range(of: "|||", options: .backwards) {
+            return String(value[separator.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let separator = value.firstIndex(where: { $0 == "," || $0 == "，" }) {
+            let name = String(value[value.startIndex..<separator]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let address = String(value[value.index(after: separator)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let isRelative = address.hasPrefix("/") || address.hasPrefix("./") || address.hasPrefix("../")
+            if URLNormalizer.normalized(name, trimTrailingSlash: false) == nil,
+               URLNormalizer.normalized(address, trimTrailingSlash: false) != nil || isRelative {
+                return address
+            }
+        }
+        return value
     }
 }
