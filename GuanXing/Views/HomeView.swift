@@ -368,7 +368,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(
                 title: "我的片源",
-                subtitle: "共 \(app.sources.count) 个，点一下切换当前源",
+                subtitle: "共 \(app.sources.filter { !$0.isAdult }.count) 个，点一下切换当前源",
                 actionTitle: "管理"
             ) {
                 router.push(.sourceManager)
@@ -387,7 +387,7 @@ struct HomeView: View {
                 // 全部 46 个源都在这一条里，不再截断。
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
-                        ForEach(app.sources) { source in
+                        ForEach(app.sources.filter { !$0.isAdult }) { source in
                             sourceCard(source)
                                 .frame(width: 164)
                         }
