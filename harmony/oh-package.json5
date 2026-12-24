@@ -1,1 +1,10 @@
-{"name":"guanxing-harmony","version":"1.0.0","description":"GuanXing HarmonyOS NEXT player","main":"","author":"","license":"","dependencies":{}}
+{
+  "modelVersion": "6.1.0",
+  "name": "guanxing-harmony",
+  "version": "1.0.0",
+  "description": "GuanXing HarmonyOS NEXT player",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}
