@@ -84,8 +84,9 @@ public enum MovieSavingManifest {
                 continue
             }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
-                let digits = line.dropFirst(17).prefix { $0.isASCII && $0.isNumber }
-                guard expected == nil, digits.count == line.count - 17, let size = UInt64(digits), size > 0, size <= limits.maximumSegmentBytes else { throw MovieSavingProblem.badRange }
+                let digits = line.dropFirst("#EXT-X-BYTERANGE:".count).prefix { $0.isASCII && $0.isNumber }
+                guard expected == nil, digits.count == line.count - "#EXT-X-BYTERANGE:".count,
+                      let size = UInt64(String(digits)), size > 0, size <= limits.maximumSegmentBytes else { throw MovieSavingProblem.badRange }
                 expected = size
                 continue
             }
