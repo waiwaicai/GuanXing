@@ -40,6 +40,41 @@ jobs:
           cd Packages/GuanXingCore
           swift test
 
+      - name: Verify adult option manifests and media
+        continue-on-error: true
+        run: |
+          mkdir -p build/catalog-live
+          swiftc -parse-as-library -module-name PrivateCatalogCheck \
+            -I Packages/GuanXingCore/Sources/GuanXingCore \
+            Packages/GuanXingCore/Sources/GuanXingCore/PrivateSourceCatalog.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/Models.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/RuleDSL.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/SpiderBinding.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/Utilities.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/BuiltinSources.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/SourceDeduplicator.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/RuleSpider.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/SpiderBindingResolver.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/RuleConfigParser.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/LivePlaylistParser.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/M3UParser.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/AppCmsParser.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/AppCmsRJ.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/AppCmsSpider.swift \
+            Packages/GuanXingCore/Sources/GuanXingCore/AppCmsTransport.swift \
+            tools/PrivateCatalogCheck.swift \
+            -o build/catalog-live/check
+          build/catalog-live/check | tee build/catalog-live/evidence.json
+
+      - name: Upload adult catalog evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GuanXing-adult-catalog-evidence
+          path: build/catalog-live/evidence.json
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Build app without code signing
         run: |
           mkdir -p build
