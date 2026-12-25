@@ -15,6 +15,7 @@ enum PrivateEntry: Hashable {
 private enum PrivateDownloadState: Equatable { case loading, failed }
 
 struct PrivateInterfaceView: View {
+    @Environment(\.dismiss) var dismiss
     @Environment(AppModel.self) var app
     @AppStorage("privateInterfaceEnabled") var enabled = false
     @State private var path: [PrivateEntry] = []
