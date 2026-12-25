@@ -363,6 +363,7 @@ public enum JSONC {
 
 public enum LooseValue {
     public static func string(_ value: Any?) -> String? {
+        if value is NSNull { return nil }
         switch value {
         case let value as String:
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -379,6 +380,7 @@ public enum LooseValue {
     }
 
     public static func int(_ value: Any?) -> Int? {
+        if value is NSNull { return nil }
         switch value {
         case let value as NSNumber: return value.intValue
         case let value as String: return Int(value.trimmingCharacters(in: .whitespaces))
@@ -388,6 +390,7 @@ public enum LooseValue {
     }
 
     public static func bool(_ value: Any?) -> Bool? {
+        if value is NSNull { return nil }
         switch value {
         case let value as Bool: return value
         case let value as NSNumber: return value.boolValue
