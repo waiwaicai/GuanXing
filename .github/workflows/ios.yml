@@ -20,7 +20,13 @@ jobs:
           swift --version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          curl --fail --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip --output "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          sudo install "$RUNNER_TEMP/xcodegen/bin/xcodegen" /usr/local/bin/xcodegen
+          sudo mkdir -p /usr/local/share/xcodegen
+          sudo cp -R "$RUNNER_TEMP/xcodegen/share/xcodegen/" /usr/local/share/
+          xcodegen --version
 
       - name: Generate project
         run: xcodegen generate
