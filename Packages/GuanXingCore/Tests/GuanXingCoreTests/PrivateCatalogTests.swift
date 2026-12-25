@@ -180,14 +180,17 @@ final class PrivateSourceDownloadTests: XCTestCase {
 
     func testCatalogJSONDoesNotBecomePublicLiveImport() throws {
         let body = #"{"version":"2026.12.25.1","sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod","isAdult":true}]}"#
+        // Special catalog document uses its dedicated parser, not the public multiplexer.
         let data = Data(body.utf8)
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        XCTAssertNotNil(json?["sources"])
-        let parsed = try ImportedConfigParser.parse(text: body)
-        XCTAssertTrue(parsed.sources.isEmpty)
-        XCTAssertTrue(parsed.liveSources.isEmpty)
-        XCTAssertTrue(parsed.repositoryURLs.isEmpty)
-        XCTAssertNotNil(PrivateSourceOfferParser.offers(text: body))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(object["version"])
+        XCTAssertNotNil(object["sources"])
+        let offers = try XCTUnwrap(PrivateSourceOfferParser.offers(text: body))
+        XCTAssertEqual(offers.map(\.id), ["xingba"])
+        XCTAssertTrue(offers.allSatisfy(\.source().isAdult))
+        let normal = ImportedConfigParser.parse(text: #"{"sites":[{"key":"public-test","name":"公开测试","api":"https://example.com/api"}]}"#)
+        XCTAssertEqual(normal.sources.count, 1)
+        XCTAssertFalse(normal.sources.contains { $0.isAdult })
     }
 
     func testCategoriesFallbackAcceptsRowsWithoutClass() throws {

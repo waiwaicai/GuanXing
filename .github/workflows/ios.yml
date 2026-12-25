@@ -76,6 +76,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build app without code signing
+        if: always()
         run: |
           mkdir -p build
           set -o pipefail
@@ -107,6 +108,7 @@ jobs:
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: GuanXing-unsigned-ipa
           path: build/GuanXing-unsigned.ipa
           retention-days: 30
