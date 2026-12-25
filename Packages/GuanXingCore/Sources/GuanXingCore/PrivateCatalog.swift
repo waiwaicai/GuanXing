@@ -115,7 +115,7 @@ public struct PrivateImportResult {
 }
 
 extension PrivateImportResult {
-    mutating func append(_ other: PrivateImportResult) {
+    public mutating func append(_ other: PrivateImportResult) {
         added += other.added
         expanded += other.expanded
         duplicates += other.duplicates

@@ -112,6 +112,7 @@ struct RootView: View {
 }
 
 struct RouteDestination: View {
+    @Environment(AppModel.self) private var app
     let route: Route
 
     var body: some View {

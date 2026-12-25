@@ -15,25 +15,25 @@ enum PrivateEntry: Hashable {
 private enum PrivateDownloadState: Equatable { case loading, failed }
 
 struct PrivateInterfaceView: View {
-    @Environment(\.dismiss) fileprivate var dismiss
-    @Environment(AppModel.self) fileprivate var app
-    @AppStorage("privateInterfaceEnabled") fileprivate var enabled = false
-    @State fileprivate var path: [PrivateEntry] = []
-    @State fileprivate var snapshot = PrivateCatalogSnapshot()
-    @State fileprivate var value = ""
-    @State fileprivate var message: String?
-    @State fileprivate var loading = false
-    @State fileprivate var activeURL: String?
-    @State fileprivate var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
-    @State fileprivate var downloads: [String: PrivateDownloadState] = [:]
-    @State fileprivate var showBackupPicker = false
-    @State fileprivate var backupItem: PhotosPickerItem?
-    @State fileprivate var pendingBackup: PrivateLibraryExport?
-    @State fileprivate var confirmReplace = false
-    @State fileprivate var notice: String?
-    @State fileprivate var pendingTransfer: TransferFile?
-    @State fileprivate var scopeGeneration = 0
-    @State fileprivate var session = PrivatePlaybackCoordinator(files: PrivateLibraryFiles(directory: FileManager.default.temporaryDirectory))
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
+    @AppStorage("privateInterfaceEnabled") private var enabled = false
+    @State private var path: [PrivateEntry] = []
+    @State private var snapshot = PrivateCatalogSnapshot()
+    @State private var value = ""
+    @State private var message: String?
+    @State private var loading = false
+    @State private var activeURL: String?
+    @State private var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
+    @State private var downloads: [String: PrivateDownloadState] = [:]
+    @State private var showBackupPicker = false
+    @State private var backupItem: PhotosPickerItem?
+    @State private var pendingBackup: PrivateLibraryExport?
+    @State private var confirmReplace = false
+    @State private var notice: String?
+    @State private var pendingTransfer: TransferFile?
+    @State private var scopeGeneration = 0
+    @State private var session = PrivatePlaybackCoordinator(files: PrivateLibraryFiles(directory: FileManager.default.temporaryDirectory))
 
     var body: some View {
         ZStack {
@@ -126,7 +126,7 @@ struct PrivateInterfaceView: View {
                     }
                 }
                 .navigationDestination(isPresented: Binding(get: { activeURL != nil }, set: { if !$0 { activeURL = nil } })) {
-                    if let activeURL { PrivateWebView(urlString: activeURL) }
+                    if let activeURL = activeURL { PrivateWebView(urlString: activeURL) }
                 }
         }
     }
@@ -245,7 +245,7 @@ struct PrivateInterfaceView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(offer.name).font(.subheadline.weight(.medium)).foregroundStyle(.white)
                         Text(offer.summary).font(.caption2).foregroundStyle(GXTheme.secondaryText)
-                        Text(offer.labels.joined(separator: " · ")).font(.caption2).foregroundStyle(GXTheme.cobalt)
+                        Text(offer.labels.joined(separator: " · ")).font(.caption2).foregroundStyle(GXTheme.comet)
                     }
                     Spacer()
                     let installed = snapshot.installedSources(offer.id)

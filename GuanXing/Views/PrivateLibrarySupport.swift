@@ -103,6 +103,8 @@ struct PrivateDetailView: View {
     @State private var detail: VodDetail?
     @State private var error: String?
 
+    private var source: VodSource? { snapshot.sources.first { $0.id == item.sourceID && $0.isEnabled } }
+
     var body: some View {
         ZStack {
             GXTheme.background.ignoresSafeArea()
