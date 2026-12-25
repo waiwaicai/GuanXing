@@ -17,11 +17,13 @@ final class AppModel {
 
     var isReady = false
     var isIsolated = false
+    var privateSessionToken: UUID?
     var importMessage: ImportAlert?
     var isRefreshingHealth = false
     var isRefreshingSubscriptions = false
 
     private let store: PersistenceStore
+    var privateLibraryFiles: PrivateLibraryFiles { store.privateFiles }
 
     init(store: PersistenceStore = PersistenceStore()) {
         self.store = store
@@ -309,7 +311,8 @@ final class AppModel {
     }
 
     func source(for id: String) -> VodSource? {
-        sources.first { $0.id == id }
+        guard !isIsolated else { return nil }
+        return sources.first { $0.id == id }
     }
 
     func merge(_ config: ImportedConfig) {
@@ -449,6 +452,7 @@ final class AppModel {
         var added = 0
         var duplicates = 0
         var skipped = 0
+        var skippedRepositories = 0
         var expanded = 0
         var hasUsableConfig = false
         var failed: [String] = []
@@ -458,6 +462,7 @@ final class AppModel {
             added += other.added
             duplicates += other.duplicates
             skipped += other.skipped
+            skippedRepositories += other.skippedRepositories
             expanded += other.expanded
             hasUsableConfig = hasUsableConfig || other.hasUsableConfig
             failed.append(contentsOf: other.failed)
@@ -469,6 +474,7 @@ final class AppModel {
         var lines = ["新增 \(result.added) 个源"]
         if result.expanded > 0 { lines.append("展开 \(result.expanded) 个子配置") }
         if result.duplicates > 0 { lines.append("跳过重复 \(result.duplicates) 个") }
+        if result.skippedRepositories > 0 { lines.append("跳过站点标记异常的地址 \(result.skippedRepositories) 个") }
         if result.skipped > 0 { lines.append("跳过 \(result.skipped) 条不支持的配置") }
         if !result.failed.isEmpty {
             lines.append("无法访问：" + result.failed.prefix(8).joined(separator: "、") + (result.failed.count > 8 ? " 等 \(result.failed.count) 个" : ""))
@@ -486,6 +492,11 @@ final class AppModel {
         if !repositoryURLs.contains(rootURL) { repositoryURLs.append(rootURL) }
         var pending: [(url: String, depth: Int)] = [(rootURL, 0)]
         var visited = Set<String>()
+        // 站点标记为异常的仓库地址：即使随后被别的目录页再次列出，也不再展开。
+        var blocked = Set<String>()
+        func normalized(_ value: String) -> String? {
+            URLNormalizer.normalized(value, trimTrailingSlash: false)
+        }
 
         while !pending.isEmpty, visited.count < 80 {
             let next = pending.removeFirst()
@@ -503,9 +514,16 @@ final class AppModel {
                     result.duplicateNames.append(contentsOf: merged.duplicateNames)
                 }
                 result.skipped += config.report.skipped
+                result.skippedRepositories += config.skippedRepositoryCount
+                for skipped in config.skippedRepositoryURLs {
+                    if let normalizedSkipped = normalized(skipped) {
+                        blocked.insert(normalizedSkipped)
+                    }
+                }
                 for repository in config.repositoryURLs {
-                    if next.depth < 3, !visited.contains(repository) {
-                        pending.append((repository, next.depth + 1))
+                    if next.depth < 3, let normalizedRepository = normalized(repository),
+                       !visited.contains(normalizedRepository), !blocked.contains(normalizedRepository) {
+                        pending.append((normalizedRepository, next.depth + 1))
                     }
                 }
             } catch {
@@ -532,10 +550,12 @@ final class AppModel {
             total.append(await importRepositoryTree(url))
         }
         if showResult {
+            let detail = "刷新会追加并同步已有源，不会因某个订阅失效而删除已有源。"
+                + (total.skippedRepositories > 0 ? "被目录页标记异常（或带异常标记）的地址本次未展开。" : "")
             importMessage = ImportAlert(
                 title: total.failed.isEmpty ? "订阅已刷新" : "订阅刷新完成（部分失败）",
                 message: summaryText(for: total),
-                detail: "刷新会追加并同步已有订阅源，不会因某个订阅失效而删除已有源。"
+                detail: detail
             )
         }
     }
@@ -607,7 +627,12 @@ final class AppModel {
         position: Double,
         duration: Double
     ) {
-        guard settings.rememberProgress, duration.isFinite, duration > 0 else { return }
+        if isIsolated || item.sourceID.hasPrefix("private_offer_") {
+            history.removeAll { $0.item.id == item.id }
+            return
+        }
+        guard settings.rememberProgress,
+              duration.isFinite, duration > 0 else { return }
         let episode = line.episodes.indices.contains(episodeIndex) ? line.episodes[episodeIndex] : nil
         let entry = HistoryEntry(
             item: item,
