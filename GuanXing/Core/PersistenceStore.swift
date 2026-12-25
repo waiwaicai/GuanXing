@@ -27,6 +27,7 @@ struct PersistenceStore {
         var repositoryURLs: [String]?
     }
 
+    private let rootURL: URL
     private let fileURL: URL
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
@@ -36,6 +37,7 @@ struct PersistenceStore {
             ?? FileManager.default.temporaryDirectory
         let folder = root.appendingPathComponent("GuanXing", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        rootURL = folder
         fileURL = folder.appendingPathComponent("library.json")
         encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -70,6 +72,11 @@ struct PersistenceStore {
             health: payload.health,
             repositoryURLs: payload.repositoryURLs ?? []
         )
+    }
+
+    /// 独立目录，仅通过隐私界面打开；从普通片库移除/恢复出厂不删除。
+    var privateFiles: PrivateLibraryFiles {
+        PrivateLibraryFiles(directory: rootURL.appendingPathComponent("Private", isDirectory: true))
     }
 
     func save(_ snapshot: Snapshot) {
