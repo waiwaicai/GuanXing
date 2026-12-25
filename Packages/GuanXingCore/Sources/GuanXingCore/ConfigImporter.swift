@@ -41,13 +41,32 @@ public enum ImportedConfigParser {
             object["urls"] ?? object["repos"] ?? object["repositories"],
             baseURL: baseURL
         )
+        // 多仓 / 混合订阅：urls 数组里常混写 {name, url} 形式的子仓地址，
+        // 而 sites 只放真正的站点。带 url 又没有 api 的条目走仓库提取，不进点播列表。
+        var inheritedRepositories: [String] = []
+        var plainSites: [Any] = []
+        for raw in rawSites {
+            if let site = LooseValue.dictionary(raw) {
+                let hasAPI = LooseValue.string(site["api"]) != nil
+                let hasBase = LooseValue.string(site["baseUrl"]) != nil
+                let rawURL = LooseValue.string(site["url"]) ?? LooseValue.string(site["base"])
+                if !hasAPI, !hasBase, let candidate = rawURL, !isLiveURL(candidate),
+                   let resolved = URLNormalizer.resolve(candidate, base: baseURL, trimTrailingSlash: false),
+                   !isVodLikeURL(candidate) {
+                    if !inheritedRepositories.contains(resolved) { inheritedRepositories.append(resolved) }
+                    continue
+                }
+            }
+            plainSites.append(raw)
+        }
+        let allRepositories = repositories + inheritedRepositories.filter { !repositories.contains($0) }
 
         var skipped = 0
         var reasons: [String: Int] = [:]
         var sources: [VodSource] = []
         var seenSources = Set<String>()
 
-        for raw in rawSites {
+        for raw in plainSites {
             guard let site = LooseValue.dictionary(raw) else {
                 skipped += 1
                 reasons["格式错误", default: 0] += 1
@@ -218,7 +237,7 @@ public enum ImportedConfigParser {
             sources: sources,
             liveSources: liveSources,
             parsers: parsers,
-            repositoryURLs: Array(Set(repositories)).sorted(),
+            repositoryURLs: Array(Set(allRepositories)).sorted(),
             report: ImportReport(
                 format: format,
                 sourceCount: sources.count,
@@ -226,7 +245,7 @@ public enum ImportedConfigParser {
                 parserCount: parsers.count,
                 skipped: skipped,
                 skippedReasons: reasons,
-                repositoryCount: repositories.count
+                repositoryCount: allRepositories.count
             )
         )
     }
@@ -261,6 +280,8 @@ public enum ImportedConfigParser {
 
         var sources: [VodSource] = []
         var lives: [LiveSource] = []
+        var nestedRepositories: [String] = []
+        var skippedRepositories: [String] = []
         var skipped = 0
         var reasons: [String: Int] = [:]
         var seen = Set<String>()
@@ -274,6 +295,16 @@ public enum ImportedConfigParser {
             if LooseValue.bool(item["enabled"]) == false {
                 skipped += 1
                 reasons["已停用", default: 0] += 1
+                continue
+            }
+            // 多仓索引里常把子仓写成 {name, url}：没有 baseUrl / api，url 也不是流媒体地址。
+            // 这类条目不是点播源，而应作为仓库地址继续展开（旧逻辑会误当成点播源）。
+            if !isCatalog, allowsRepositories, item["baseUrl"] == nil, item["api"] == nil,
+               let candidate = LooseValue.string(item["url"]),
+               URLNormalizer.resolve(candidate, base: baseURL, trimTrailingSlash: false) != nil,
+               !isM3U(item), !isLiveURL(candidate), !isVodLikeURL(candidate) {
+                let resolved = URLNormalizer.resolve(candidate, base: baseURL, trimTrailingSlash: false)!
+                if !nestedRepositories.contains(resolved) { nestedRepositories.append(resolved) }
                 continue
             }
             let apiValue = LooseValue.string(item["baseUrl"]) ?? LooseValue.string(item["url"]) ?? LooseValue.string(item["api"])
@@ -309,14 +340,25 @@ public enum ImportedConfigParser {
             name: fallbackName,
             sources: sources,
             liveSources: lives,
+            repositoryURLs: nestedRepositories,
+            skippedRepositoryURLs: skippedRepositories,
             report: ImportReport(
                 format: format,
                 sourceCount: sources.count,
                 liveCount: lives.count,
                 skipped: skipped,
-                skippedReasons: reasons
+                skippedReasons: reasons,
+                repositoryCount: nestedRepositories.count
             )
         )
+    }
+
+    /// 判断地址看起来像点播接口而不是配置文件：包含 CMS/API 特征或常见接口后缀时，仍按点播源处理。
+    private static func isVodLikeURL(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        let path = lower.split(separator: "?", maxSplits: 1).first.map(String.init) ?? lower
+        if lower.contains("/api.php/provide/vod") || lower.contains("/provide/vod") { return true }
+        return [".json", ".txt", ".m3u", ".m3u8"].contains { path.hasSuffix($0) } == false
     }
 
     private static func isM3U(_ item: [String: Any]) -> Bool {
@@ -414,6 +456,14 @@ public enum ConfigLoader {
         if let index = RepositoryIndexParser.parse(text: text, baseURL: url) {
             return index
         }
+        if let offers = PrivateSourceOfferParser.offers(text: text) {
+            // 目录接口是嵌套的 sources，不能先交给直播 JSON 猜测器。
+            return ImportedConfig(
+                name: offers.count > 0 ? "观星成人源目录" : "非可用目录",
+                sources: [], liveSources: [],
+                report: ImportReport(format: "观星成人源目录", sourceCount: 0, liveCount: 0)
+            )
+        }
         if let format = LivePlaylist.detect(text) {
             let sourceID = StableID.make("live", url)
             let name = URLNormalizer.host(of: url)
@@ -480,17 +530,40 @@ public enum ConfigLoader {
 enum RepositoryIndexParser {
     static func parse(text: String, baseURL: String) -> ImportedConfig? {
         var repositories: [String] = []
+        var skippedRepositories: [String] = []
+        var skippedCount = 0
         let isHTML = text.range(of: "<(?:html|input)\\b", options: [.regularExpression, .caseInsensitive]) != nil
         if isHTML {
-            guard let regex = try? NSRegularExpression(
-                pattern: #"(?is)<input\b[^>]*\bvalue\s*=\s*(["'])(.*?)\1"#
-            ) else { return nil }
-            let range = NSRange(text.startIndex..., in: text)
-            for match in regex.matches(in: text, range: range) {
-                guard let valueRange = Range(match.range(at: 2), in: text) else { continue }
-                let value = String(text[valueRange])
-                    .replacingOccurrences(of: "&amp;", with: "&")
-                    .replacingOccurrences(of: "&#38;", with: "&")
+            // 聚玩盒子这类网页目录每条线路的 <input value="地址"> 后面紧跟一枚状态按钮：
+            // data-status="0" 正常；data-status="1" 异常（data-msg 带原因）。
+            // 没有状态按钮的 input（如搜索框）不是线路条目，忽略。
+            // 纯 UTF-8 字节扫描：不依赖各平台 Foundation 的正则 / NSString 行为差异。
+            let bytes = Self.htmlBytes(of: text)
+            let inputOffsets = Self.tagOffsets(named: "input", in: bytes)
+            let anchorOffsets = Self.tagOffsets(named: "a", in: bytes)
+            for (index, inputOffset) in inputOffsets.enumerated() {
+                let segmentEnd = index + 1 < inputOffsets.count ? inputOffsets[index + 1] : bytes.count
+                let inputEnd = Self.tagEnd(in: bytes, from: inputOffset)
+                guard inputEnd <= segmentEnd else { continue }
+                let inputTag = Array(bytes[inputOffset..<inputEnd])
+                guard let value = Self.attribute("value", in: inputTag) else { continue }
+                // 旧页面/测试样例可能没有状态按钮：无按钮的 input 仍按仓库地址导入（向后兼容）。
+                guard let buttonOffset = anchorOffsets.first(where: { $0 >= inputEnd && $0 < segmentEnd }) else {
+                    append(value, baseURL: baseURL, requireRepositoryLike: false, output: &repositories)
+                    continue
+                }
+                let buttonEnd = Self.tagEnd(in: bytes, from: buttonOffset)
+                let buttonTag = Array(bytes[buttonOffset..<buttonEnd])
+                guard let statusText = Self.attribute("data-status", in: buttonTag) else { continue }
+                let status = Int(statusText) ?? 0
+                if status != 0 {
+                    skippedCount += 1
+                    if let resolved = URLNormalizer.resolve(value, base: baseURL, trimTrailingSlash: false),
+                       !skippedRepositories.contains(resolved) {
+                        skippedRepositories.append(resolved)
+                    }
+                    continue
+                }
                 append(value, baseURL: baseURL, requireRepositoryLike: false, output: &repositories)
             }
         } else {
@@ -508,19 +581,127 @@ enum RepositoryIndexParser {
         }
         guard !repositories.isEmpty else { return nil }
         let format = isHTML ? "网页仓库目录" : "文本仓库目录"
+        var messages: [String] = []
+        if isHTML {
+            messages.append("从\(format)提取 \(repositories.count) 个正常配置地址")
+            if skippedCount > 0 {
+                messages.append("站点标记异常 \(skippedCount) 条，已跳过")
+            }
+        } else {
+            messages.append("从\(format)提取 \(repositories.count) 个配置地址")
+        }
         return ImportedConfig(
             name: URLNormalizer.host(of: baseURL),
             sources: [],
             liveSources: [],
             repositoryURLs: repositories,
+            skippedRepositoryURLs: skippedRepositories,
+            skippedRepositoryCount: skippedCount,
             report: ImportReport(
                 format: format,
                 sourceCount: 0,
                 liveCount: 0,
                 repositoryCount: repositories.count,
-                messages: ["从\(format)提取 \(repositories.count) 个配置地址"]
+                messages: messages
             )
         )
+    }
+
+    private static func htmlBytes(of text: String) -> [UInt8] {
+        Array(text.utf8)
+    }
+
+    /// 字节序列中所有指定起始标签（如 `<input` / `<a`）的偏移；`<area` 这类前缀不会被误认成 `<a`。
+    private static func tagOffsets(named name: String, in bytes: [UInt8]) -> [Int] {
+        let needle = Array(("<" + name.lowercased()).utf8)
+        guard !needle.isEmpty, bytes.count >= needle.count else { return [] }
+        var output: [Int] = []
+        let limit = bytes.count - needle.count
+        var cursor = 0
+        while cursor <= limit {
+            var matched = true
+            for k in 0..<needle.count {
+                if lowerByte(bytes[cursor + k]) != needle[k] { matched = false; break }
+            }
+            if matched {
+                let after = cursor + needle.count
+                if after >= bytes.count {
+                    output.append(cursor)
+                } else {
+                    let c = bytes[after]
+                    if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D || c == 0x3E || c == 0x2F { output.append(cursor) }
+                }
+            }
+            cursor += 1
+        }
+        return output
+    }
+
+    /// 找到标签的结束偏移（`>` 之后一位）。
+    private static func tagEnd(in bytes: [UInt8], from start: Int) -> Int {
+        var cursor = max(0, start)
+        while cursor < bytes.count {
+            if bytes[cursor] == 0x3E { return cursor + 1 }
+            cursor += 1
+        }
+        return bytes.count
+    }
+
+    /// 从一段标签的 UTF-8 字节里读取 `name="..."` / `name='...'` / 无引号 属性值，并做常见 HTML 实体还原。
+    private static func attribute(_ name: String, in tag: [UInt8]) -> String? {
+        let needle = Array(name.lowercased().utf8)
+        let count = tag.count
+        var cursor = 0
+        while cursor + needle.count <= count {
+            let location = cursor
+            cursor += 1
+            var same = true
+            for k in 0..<needle.count where lowerByte(tag[location + k]) != needle[k] { same = false; break }
+            if !same { continue }
+            // 属性名前面必须是空白，避免命中 data-value 里包含的 value。
+            if location > 0 {
+                let before = tag[location - 1]
+                if before != 0x20 && before != 0x09 && before != 0x0A && before != 0x0D { continue }
+            }
+            var probe = location + needle.count
+            while probe < count && isHTMLSpace(tag[probe]) { probe += 1 }
+            guard probe < count, tag[probe] == 0x3D else { continue }  // '='
+            probe += 1
+            while probe < count && isHTMLSpace(tag[probe]) { probe += 1 }
+            guard probe < count else { return nil }
+            let quote = tag[probe]
+            let start: Int
+            let end: Int
+            if quote == 0x22 || quote == 0x27 {
+                start = probe + 1
+                var scan = start
+                while scan < count && tag[scan] != quote { scan += 1 }
+                end = scan
+            } else {
+                start = probe
+                var scan = probe
+                while scan < count {
+                    let ch = tag[scan]
+                    if isHTMLSpace(ch) || ch == 0x3E { break }
+                    scan += 1
+                }
+                end = scan
+            }
+            guard end >= start else { return nil }
+            let raw = String(decoding: tag[start..<end], as: UTF8.self)
+            return raw
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#38;", with: "&")
+        }
+        return nil
+    }
+
+    private static func lowerByte(_ c: UInt8) -> UInt8 {
+        (c >= 0x41 && c <= 0x5A) ? (c &+ 0x20) : c
+    }
+
+    private static func isHTMLSpace(_ c: UInt8) -> Bool {
+        c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D
     }
 
     private static func append(
