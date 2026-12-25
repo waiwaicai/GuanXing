@@ -178,7 +178,7 @@ final class PrivateSourceDownloadTests: XCTestCase {
         XCTAssertNil(PrivateSourceOfferParser.offers(text: #"{"version":"mismatch","count":99,"sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod"}]}"#))
     }
 
-    func testCatalogJSONDoesNotBecomePublicLiveImport() throws {
+    func testCatalogJSONDoesNotBecomePublicLiveImport() async throws {
         let body = #"{"version":"2026.12.25.1","sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod","isAdult":true}]}"#
         #if canImport(FoundationNetworking)
         try XCTSkip("Windows URLProtocol 不接管 URLSession 请求；JSON 分支由核心解析测试覆盖")
