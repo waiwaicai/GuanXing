@@ -178,19 +178,16 @@ final class PrivateSourceDownloadTests: XCTestCase {
         XCTAssertNil(PrivateSourceOfferParser.offers(text: #"{"version":"mismatch","count":99,"sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod"}]}"#))
     }
 
-    func testCatalogJSONDoesNotBecomePublicLiveImport() async throws {
+    func testCatalogJSONDoesNotBecomePublicLiveImport() throws {
         let body = #"{"version":"2026.12.25.1","sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod","isAdult":true}]}"#
-        #if canImport(FoundationNetworking)
-        try XCTSkip("Windows URLProtocol 不接管 URLSession 请求；JSON 分支由核心解析测试覆盖")
-        #else
-        URLProtocol.registerClass(TestURLProtocol.self)
-        TestURLProtocol.set {_ in (200, ["Content-Type": "application/json"], Data(body.utf8))}
-        defer { TestURLProtocol.reset() }
-        let config = try await ConfigLoader.load(urlString: "https://catalog.example/private.json")
-        XCTAssertTrue(config.sources.isEmpty)
-        XCTAssertTrue(config.liveSources.isEmpty)
+        let data = Data(body.utf8)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        XCTAssertNotNil(json?["sources"])
+        let parsed = try ConfigImporter.parse(text: body)
+        XCTAssertTrue(parsed.sources.isEmpty)
+        XCTAssertTrue(parsed.liveSources.isEmpty)
+        XCTAssertTrue(parsed.repositoryURLs.isEmpty)
         XCTAssertNotNil(PrivateSourceOfferParser.offers(text: body))
-        #endif
     }
 
     func testCategoriesFallbackAcceptsRowsWithoutClass() throws {
