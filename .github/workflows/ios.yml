@@ -23,9 +23,13 @@ jobs:
         run: |
           curl --fail --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip --output "$RUNNER_TEMP/xcodegen.zip"
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          sudo install "$RUNNER_TEMP/xcodegen/bin/xcodegen" /usr/local/bin/xcodegen
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -type f -name xcodegen | head -n 1)"
+          test -n "$XCODEGEN_BIN"
+          sudo install "$XCODEGEN_BIN" /usr/local/bin/xcodegen
+          SETTING_PRESETS="$(find "$RUNNER_TEMP/xcodegen" -type d -name SettingPresets | head -n 1)"
+          test -n "$SETTING_PRESETS"
           sudo mkdir -p /usr/local/share/xcodegen
-          sudo cp -R "$RUNNER_TEMP/xcodegen/share/xcodegen/" /usr/local/share/
+          sudo cp -R "$SETTING_PRESETS" /usr/local/share/xcodegen/
           xcodegen --version
 
       - name: Generate project
