@@ -1,3 +1,4 @@
+
 import XCTest
 @testable import GuanXingCore
 
@@ -34,6 +35,16 @@ final class ConfigImporterTests: XCTestCase {
         XCTAssertEqual(config.repositoryURLs.count, 1)
         XCTAssertEqual(config.report.format, "TVBox")
         XCTAssertGreaterThanOrEqual(config.report.skipped, 3)
+    }
+
+    func testTVBoxKeepsBrowseOnlySources() throws {
+        let json = #"{"sites":[{"key":"browse","name":"仅浏览","type":1,"api":"https://browse.example.com/api.php/provide/vod","searchable":0},{"key":"search","name":"可搜索","type":1,"api":"https://search.example.com/api.php/provide/vod","searchable":1}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+
+        XCTAssertEqual(config.sources.count, 2)
+        XCTAssertFalse(config.sources[0].isSearchable)
+        XCTAssertTrue(config.sources[1].isSearchable)
+        XCTAssertEqual(config.report.skipped, 0)
     }
 
     func testLibreTVSourceList() throws {
