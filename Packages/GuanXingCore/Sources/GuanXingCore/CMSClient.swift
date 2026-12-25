@@ -11,7 +11,22 @@ public struct CMSClient: Sendable {
 
     public func categories() async throws -> [VodCategory] {
         let data = try await request([("ac", "list")])
-        return parseCategories(from: data)
+        let categories = parseCategories(from: data)
+        if !categories.isEmpty { return categories }
+        // 部分 MacCMS 列表接口不附 class；详情里的 type_id/type_name 仍可检索。
+        let page = try await request([("ac", "videolist"), ("pg", "1")])
+        return Self.categoryFallback(from: page)
+    }
+
+    static func categoryFallback(from data: Data) -> [VodCategory] {
+        guard let root = try? JSONC.parse(data) as? [String: Any],
+              let rows = root["list"] as? [[String: Any]] else { return [] }
+        var seen = Set<String>()
+        return rows.compactMap { row in
+            guard let id = LooseValue.string(row["type_id"]), !id.isEmpty,
+                  seen.insert(id).inserted else { return nil }
+            return VodCategory(id: id, name: LooseValue.string(row["type_name"]) ?? "成人分类 \(id)")
+        }
     }
 
     public func latest(page: Int = 1) async throws -> VodPage {
