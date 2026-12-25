@@ -479,3 +479,90 @@ final class TextAndURLTests: XCTestCase {
         XCTAssertEqual(TextSanitizer.plainText(fromHTML: html), "第一段\n第二段 & 更多")
     }
 }
+
+final class AggregationIndexAbnormalFilterTests: XCTestCase {
+    private func row(value: String, status: Int, message: String = "") -> String {
+        let msg = message.isEmpty ? "" : " data-msg=\"\(message)\""
+        return "<div class=\"py-2 row border-bottom\"><label>线路</label><div class=\"input-group\"><input type=\"text\" class=\"form-control\" value=\"\(value)\"><a class=\"btn\" data-status=\"\(status)\"\(msg)></a></div></div>"
+    }
+
+    func testAbnormalRowsAreSkippedAndReasonIsRecorded() throws {
+        let html = "<html><body><p class=\"mt-3\">本页共 4 条线路</p>"
+            + row(value: "http://ok.example.com/a.json", status: 0)
+            + row(value: "http://bad.example.com/blocked.json", status: 1, message: "HTTP 404")
+            + row(value: "http://ok.example.com/a.json", status: 0)
+            + row(value: "http://ok.example.com/b.json", status: 0)
+            + "</body></html>"
+        let config = try XCTUnwrap(RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one"))
+        XCTAssertEqual(config.repositoryURLs, ["http://ok.example.com/a.json", "http://ok.example.com/b.json"])
+        XCTAssertEqual(config.skippedRepositoryCount, 1)
+        XCTAssertEqual(config.skippedRepositoryURLs, ["http://bad.example.com/blocked.json"])
+        XCTAssertEqual(config.report.repositoryCount, 2)
+        XCTAssertTrue(config.report.messages.contains { $0.contains("异常") })
+    }
+
+    func testAllAbnormalRowsReturnNoIndex() {
+        let html = "<html>" + row(value: "http://bad.example.com/only.json", status: 1, message: "HTTP 403") + "</html>"
+        XCTAssertNil(RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one"))
+    }
+
+    func testSingleQuotedAttributesAndSearchBoxAreIgnored() throws {
+        let html = "<html><input id=\"s\" type=\"text\" placeholder=\"请输入搜索关键词\" name=\"s\">"
+            + "<input type='text' value='http://ok.example.com/x.json'><a data-status='0'></a>"
+            + "<input value=\"http://bad.example.com/y.json\"><a data-status=\"1\" data-msg=\"HTTP 404\"></a></html>"
+        let config = try XCTUnwrap(RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one"))
+        XCTAssertEqual(config.repositoryURLs, ["http://ok.example.com/x.json"])
+        XCTAssertEqual(config.skippedRepositoryCount, 1)
+    }
+
+    func testStatusButtonDoesNotLeakIntoNextRow() throws {
+        // 某行没有状态按钮时，不得借用下一行的按钮来判断自己。
+        let html = "<html>"
+            + "<input value=\"http://first.example.com/a.json\">"
+            + "<input value=\"http://second.example.com/b.json\"><a data-status=\"1\" data-msg=\"HTTP 500\"></a>"
+            + "</html>"
+        let config = try XCTUnwrap(RepositoryIndexParser.parse(text: html, baseURL: "https://juwanhezi.com/jsonlist?type=one"))
+        XCTAssertEqual(config.repositoryURLs, ["http://first.example.com/a.json"])
+        XCTAssertEqual(config.skippedRepositoryURLs, ["http://second.example.com/b.json"])
+        XCTAssertEqual(config.skippedRepositoryCount, 1)
+    }
+}
+
+final class NamedMultiRepoEntryTests: XCTestCase {
+    func testNamedURLEntriesBecomeRepositoriesInsteadOfVodSources() throws {
+        let json = #"{"urls":[{"name":"A","url":"https://a.example.com/one.json"},{"name":"B","url":"https://b.example.com/two.txt"},{"name":"Dup","url":"https://a.example.com/one.json"}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+        XCTAssertEqual(config.repositoryURLs, ["https://a.example.com/one.json", "https://b.example.com/two.txt"])
+        XCTAssertTrue(config.sources.isEmpty)
+        XCTAssertEqual(config.report.repositoryCount, 2)
+    }
+
+    func testMixedEntriesKeepVodAndLiveSources() throws {
+        let json = #"{"sites":[{"name":"Child","url":"https://a.example.com/one.json"},{"name":"Vod","api":"https://v.example.com/api.php/provide/vod","type":1}],"lives":[{"name":"Live","url":"https://l.example.com/live/list.m3u","type":0}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+        XCTAssertEqual(config.repositoryURLs, ["https://a.example.com/one.json"])
+        XCTAssertEqual(config.sources.map(\.api), ["https://v.example.com/api.php/provide/vod"])
+        XCTAssertEqual(config.liveSources.map(\.url), ["https://l.example.com/live/list.m3u"])
+    }
+
+    func testNamedURLEntriesInsideSitesAreTreatedAsRepositories() throws {
+        let json = #"{"sites":[{"name":"Child","url":"https://a.example.com/one.json"},{"name":"Vod","api":"https://v.example.com/api.php/provide/vod","type":1}],"lives":[{"name":"Live","url":"https://l.example.com/live/list.m3u","type":0}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+        XCTAssertEqual(config.repositoryURLs, ["https://a.example.com/one.json"])
+        XCTAssertEqual(config.sources.map(\.api), ["https://v.example.com/api.php/provide/vod"])
+        XCTAssertEqual(config.liveSources.map(\.url), ["https://l.example.com/live/list.m3u"])
+    }
+
+    func testNamedEntriesWithBomAndLocalFileNote() throws {
+        // 内置的多仓地址（如 http://xhztv.top/dc）实际返回带 UTF-8 BOM 的 {urls:[{name,url}]}
+        let json = "\u{FEFF}" + #"{"urls":[{"name":"A","url":"https://a.example.com/x.json"},{"name":"B","url":"https://b.example.com/y.json"}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+        XCTAssertEqual(config.repositoryURLs, ["https://a.example.com/x.json", "https://b.example.com/y.json"])
+    }
+
+    func testNamedEntriesWithLocalFileNoteAndBOM() throws {
+        let json = "\u{FEFF}" + #"{"urls":[{"name":"A","url":"https://a.example.com/x.json"},{"name":"B","url":"https://b.example.com/y.json"}]}"#
+        let config = try ImportedConfigParser.parse(text: json)
+        XCTAssertEqual(config.repositoryURLs, ["https://a.example.com/x.json", "https://b.example.com/y.json"])
+    }
+}
