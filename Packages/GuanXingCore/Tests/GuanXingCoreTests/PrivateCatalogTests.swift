@@ -183,7 +183,7 @@ final class PrivateSourceDownloadTests: XCTestCase {
         let data = Data(body.utf8)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         XCTAssertNotNil(json?["sources"])
-        let parsed = try ConfigImporter.parse(text: body)
+        let parsed = try ImportedConfigParser.parse(text: body)
         XCTAssertTrue(parsed.sources.isEmpty)
         XCTAssertTrue(parsed.liveSources.isEmpty)
         XCTAssertTrue(parsed.repositoryURLs.isEmpty)
