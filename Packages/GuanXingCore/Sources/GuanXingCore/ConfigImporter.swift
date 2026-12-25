@@ -1,3 +1,4 @@
+
 import Foundation
 
 public enum ImportedConfigParser {
@@ -94,11 +95,6 @@ public enum ImportedConfigParser {
                 reasons["不支持的类型", default: 0] += 1
                 continue
             }
-            if searchable == 0 {
-                skipped += 1
-                reasons["不可搜索", default: 0] += 1
-                continue
-            }
 
             let key = "site_\(sources.count)_\(siteID)"
             let displayName = LooseValue.string(site["name"]) ?? URLNormalizer.host(of: api)
@@ -116,6 +112,7 @@ public enum ImportedConfigParser {
                 api: api,
                 detailURL: URLNormalizer.resolve(LooseValue.string(site["detail"]), base: baseURL),
                 origin: .imported,
+                isSearchable: searchable != 0,
                 headers: headers,
                 spider: spider
             ))
