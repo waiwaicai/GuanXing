@@ -323,6 +323,10 @@ public struct ImportedConfig: Sendable {
     public var liveSources: [LiveSource]
     public var parsers: [ParseEndpoint]
     public var repositoryURLs: [String]
+    /// 网页仓库目录里被站点标记为异常（或携带异常列表）的仓库地址，导入与刷新时跳过，不写入已保存订阅。
+    public var skippedRepositoryURLs: [String]
+    /// 因异常而跳过的仓库数量（含不在 repositoryURLs 里的地址）。
+    public var skippedRepositoryCount: Int
     public var report: ImportReport
 
     public init(
@@ -331,6 +335,8 @@ public struct ImportedConfig: Sendable {
         liveSources: [LiveSource],
         parsers: [ParseEndpoint] = [],
         repositoryURLs: [String] = [],
+        skippedRepositoryURLs: [String] = [],
+        skippedRepositoryCount: Int = 0,
         report: ImportReport
     ) {
         self.name = name
@@ -338,6 +344,8 @@ public struct ImportedConfig: Sendable {
         self.liveSources = liveSources
         self.parsers = parsers
         self.repositoryURLs = repositoryURLs
+        self.skippedRepositoryURLs = skippedRepositoryURLs
+        self.skippedRepositoryCount = skippedRepositoryCount
         self.report = report
     }
 }
