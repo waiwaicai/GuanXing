@@ -15,23 +15,22 @@ enum PrivateEntry: Hashable {
 private enum PrivateDownloadState: Equatable { case loading, failed }
 
 struct PrivateInterfaceView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(AppModel.self) private var app
-    @AppStorage("privateInterfaceEnabled") private var enabled = false
+    @Environment(AppModel.self) var app
+    @AppStorage("privateInterfaceEnabled") var enabled = false
     @State private var path: [PrivateEntry] = []
-    @State private var snapshot = PrivateCatalogSnapshot()
+    @State var snapshot = PrivateCatalogSnapshot()
     @State private var value = ""
     @State private var message: String?
-    @State private var loading = false
+    @State var loading = false
     @State private var activeURL: String?
     @State private var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
     @State private var downloads: [String: PrivateDownloadState] = [:]
     @State private var showBackupPicker = false
     @State private var backupItem: PhotosPickerItem?
-    @State private var pendingBackup: PrivateLibraryExport?
+    @State var pendingBackup: PrivateLibraryExport?
     @State private var confirmReplace = false
-    @State private var notice: String?
-    @State private var pendingTransfer: TransferFile?
+    @State var notice: String?
+    @State var pendingTransfer: TransferFile?
     @State private var scopeGeneration = 0
     @State private var session = PrivatePlaybackCoordinator(files: PrivateLibraryFiles(directory: FileManager.default.temporaryDirectory))
 
@@ -304,7 +303,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    fileprivate func persist() {
+    func persist() {
         if !store().save(snapshot) { message = "隐私库写入失败；请检查设备存储空间后重试。" }
     }
 
