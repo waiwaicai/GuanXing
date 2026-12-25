@@ -198,17 +198,19 @@ struct SettingsView: View {
     }
 
     private var aboutSection: some View {
-        Button { showPrivateInterface = true } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(GXTheme.secondaryText.opacity(0.32))
-                .frame(width: 28, height: 24)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHidden(true)
-        .frame(maxWidth: .infinity, alignment: .trailing)
         return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "关于")
+            ZStack(alignment: .topTrailing) {
+                SectionHeader(title: "关于")
+            Button { showPrivateInterface = true } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(GXTheme.secondaryText.opacity(0.32))
+                    .frame(width: 28, height: 24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            }
             actionCard(
                 icon: "sparkles",
                 title: "关于观星",
