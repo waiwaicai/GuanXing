@@ -92,7 +92,8 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             2>&1 | tee build/build.log
 
-      - name: Package unsigned IPA
+      - name: Package app after diagnostic tests
+        if: always() && hashFiles('build/derived/Build/Products/Release-iphoneos/*.app/Info.plist') != ''
         run: |
           APP_PATH="$(find build/derived/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
           if [ -z "$APP_PATH" ]; then
@@ -109,8 +110,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           if-no-files-found: error
-          name: GuanXing-unsigned-ipa
-          path: build/GuanXing-unsigned.ipa
+          name: GuanXing-built-app-unsigned
+          path: build/GuanXing-built-app.ipa
           retention-days: 30
 
       - name: Upload build log
