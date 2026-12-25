@@ -22,7 +22,11 @@ struct SettingsView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .fullScreenCover(isPresented: $showPrivateInterface) {
+        .fullScreenCover(isPresented: $showPrivateInterface, onDismiss: {
+            // 隐私页关闭即隐藏；丢弃路由与播放器，下一次打开不恢复上次内容。
+            app.isIsolated = false
+            router.settingsPath = NavigationPath()
+        }) {
             NavigationStack { PrivateInterfaceView() }
                 .environment(app)
                 .environment(router)
