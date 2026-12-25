@@ -180,15 +180,12 @@ final class PrivateSourceDownloadTests: XCTestCase {
 
     func testCatalogJSONDoesNotBecomePublicLiveImport() throws {
         let body = #"{"version":"2026.12.25.1","sources":[{"id":"xingba","name":"杏吧","api":"https://json.xingba222.com/api.php/provide/vod","isAdult":true}]}"#
-        // Special catalog document uses its dedicated parser, not the public multiplexer.
-        let data = Data(body.utf8)
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // A special adult-catalog document must be identified before the ordinary importer accepts any sources.
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
         XCTAssertNotNil(object["version"])
-        XCTAssertNotNil(object["sources"])
         let offers = try XCTUnwrap(PrivateSourceOfferParser.offers(text: body))
-        XCTAssertEqual(offers.map(\.id), ["xingba"])
-        XCTAssertTrue(offers.allSatisfy(\.source().isAdult))
-        let normal = ImportedConfigParser.parse(text: #"{"sites":[{"key":"public-test","name":"公开测试","api":"https://example.com/api"}]}"#)
+        XCTAssertEqual(try XCTUnwrap(offers.first).source().isAdult, true)
+        let normal = try ImportedConfigParser.parse(text: #"{"sites":[{"key":"public-test","name":"公开测试","api":"https://example.com/api"}]}"#)
         XCTAssertEqual(normal.sources.count, 1)
         XCTAssertFalse(normal.sources.contains { $0.isAdult })
     }

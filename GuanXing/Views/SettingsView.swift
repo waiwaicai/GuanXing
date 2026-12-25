@@ -31,6 +31,9 @@ struct SettingsView: View {
                 .environment(app)
                 .environment(router)
         }
+        .onChange(of: app.pendingPrivateOpen) { _, pending in
+            if pending { router.settingsPath = NavigationPath(); showPrivateInterface = true }
+        }
         .gxScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("恢复全部初始设置？", isPresented: $showResetConfirm, titleVisibility: .visible) {

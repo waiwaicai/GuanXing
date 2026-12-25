@@ -50,7 +50,7 @@ final class PlayerModel {
     private let parsers: [ParseEndpoint]
     private let autoPlay: Bool
     private let autoNext: Bool
-    private let isPrivate: Bool
+    private(set) var isPrivate: Bool
     var initialPosition: Double
     private(set) var reachedEnd = false
     private var knownDuration: Double = 0

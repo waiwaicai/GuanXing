@@ -1,6 +1,8 @@
 import GuanXingCore
 import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 enum PrivateEntry: Hashable {
     case detail(VodItem)
@@ -13,25 +15,25 @@ enum PrivateEntry: Hashable {
 private enum PrivateDownloadState: Equatable { case loading, failed }
 
 struct PrivateInterfaceView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(AppModel.self) private var app
-    @AppStorage("privateInterfaceEnabled") private var enabled = false
-    @State private var path: [PrivateEntry] = []
-    @State private var snapshot = PrivateCatalogSnapshot()
-    @State private var value = ""
-    @State private var message: String?
-    @State private var loading = false
-    @State private var activeURL: String?
-    @State private var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
-    @State private var downloads: [String: PrivateDownloadState] = [:]
-    @State private var showBackupPicker = false
-    @State private var backupItem: PhotosPickerItem?
-    @State private var pendingBackup: PrivateLibraryExport?
-    @State private var confirmReplace = false
-    @State private var notice: String?
-    @State private var pendingTransfer: TransferFile?
-    @State private var scopeGeneration = 0
-    @State private var session = PrivatePlaybackCoordinator(files: PrivateLibraryFiles(directory: FileManager.default.temporaryDirectory))
+    @Environment(\.dismiss) fileprivate var dismiss
+    @Environment(AppModel.self) fileprivate var app
+    @AppStorage("privateInterfaceEnabled") fileprivate var enabled = false
+    @State fileprivate var path: [PrivateEntry] = []
+    @State fileprivate var snapshot = PrivateCatalogSnapshot()
+    @State fileprivate var value = ""
+    @State fileprivate var message: String?
+    @State fileprivate var loading = false
+    @State fileprivate var activeURL: String?
+    @State fileprivate var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
+    @State fileprivate var downloads: [String: PrivateDownloadState] = [:]
+    @State fileprivate var showBackupPicker = false
+    @State fileprivate var backupItem: PhotosPickerItem?
+    @State fileprivate var pendingBackup: PrivateLibraryExport?
+    @State fileprivate var confirmReplace = false
+    @State fileprivate var notice: String?
+    @State fileprivate var pendingTransfer: TransferFile?
+    @State fileprivate var scopeGeneration = 0
+    @State fileprivate var session = PrivatePlaybackCoordinator(files: PrivateLibraryFiles(directory: FileManager.default.temporaryDirectory))
 
     var body: some View {
         ZStack {
@@ -44,6 +46,7 @@ struct PrivateInterfaceView: View {
         }
         .onAppear {
             scopeGeneration += 1
+            app.pendingPrivateOpen = false
             app.isIsolated = true
             let token = app.privateSessionToken
             if let token, session.token == token {
@@ -82,7 +85,7 @@ struct PrivateInterfaceView: View {
         } message: { Text("仅替换隐私源、目录与私有直播列表。普通片库和观看记录不在备份中。") }
     }
 
-    private var privateContent: some View {
+    fileprivate var privateContent: some View {
         NavigationStack(path: $path) {
                 VStack(spacing: 8) {
                     controlStrip
@@ -128,9 +131,9 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func store() -> PrivateCatalogStore { PrivateCatalogStore(files: app.privateLibraryFiles) }
+    fileprivate func store() -> PrivateCatalogStore { PrivateCatalogStore(files: app.privateLibraryFiles) }
 
-    @ViewBuilder private var resumeSection: some View {
+    @ViewBuilder fileprivate var resumeSection: some View {
         let valid = session.progress.filter { entry in snapshot.sources.contains { $0.id == PrivateSourceCatalog.privateSourceID(entry.item.sourceID, in: snapshot) && $0.isEnabled } }
         if !valid.isEmpty {
             Section {
@@ -157,7 +160,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private var controlStrip: some View {
+    fileprivate var controlStrip: some View {
         VStack(spacing: 9) {
             HStack {
                 Text("私人片库").font(.headline).foregroundStyle(.white)
@@ -210,7 +213,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    @ViewBuilder private var adultSourcesSection: some View {
+    @ViewBuilder fileprivate var adultSourcesSection: some View {
         Section {
             ForEach(snapshot.sources) { source in
                 HStack(spacing: 10) {
@@ -235,9 +238,9 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private var catalogSection: some View {
+    fileprivate var catalogSection: some View {
         Section {
-            ForEach(offers) { offer in
+            ForEach(Array(offers.enumerated()), id: \.element.id) { _, offer in
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(offer.name).font(.subheadline.weight(.medium)).foregroundStyle(.white)
@@ -273,7 +276,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    @ViewBuilder private var repositoriesSection: some View {
+    @ViewBuilder fileprivate var repositoriesSection: some View {
         if !snapshot.liveSources.isEmpty {
             Section("私有直播") {
                 ForEach(snapshot.liveSources) { source in
@@ -301,15 +304,15 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func persist() {
+    fileprivate func persist() {
         if !store().save(snapshot) { message = "隐私库写入失败；请检查设备存储空间后重试。" }
     }
 
-    private func catalogFile() -> PrivateCatalogSnapshot {
+    fileprivate func catalogFile() -> PrivateCatalogSnapshot {
         store().load()
     }
 
-    private func add() {
+    fileprivate func add() {
         let candidates = RepositoryInputParser.candidates(value)
         guard !candidates.isEmpty else { return }
         value = ""
@@ -327,7 +330,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func refresh() {
+    fileprivate func refresh() {
         loading = true
         message = nil
         Task {
@@ -342,7 +345,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    @MainActor private func finish(_ updated: PrivateCatalogSnapshot, _ result: PrivateImportResult) {
+    @MainActor fileprivate func finish(_ updated: PrivateCatalogSnapshot, _ result: PrivateImportResult) {
         snapshot = updated
         persist()
         loading = false
@@ -353,7 +356,7 @@ struct PrivateInterfaceView: View {
         message = text
     }
 
-    private func refreshInstalled() {
+    fileprivate func refreshInstalled() {
         loading = true
         message = nil
         Task {
@@ -368,7 +371,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func install(_ offer: PrivateSourceOffer) {
+    fileprivate func install(_ offer: PrivateSourceOffer) {
         downloads[offer.id] = .loading
         loading = true
         Task {
@@ -381,7 +384,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func updateOffers() {
+    fileprivate func updateOffers() {
         loading = true
         Task {
             offers = PrivateSourceCatalog.current.offers
@@ -395,14 +398,14 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func turnOn(_ offer: PrivateSourceOffer, enabled: Bool) {
+    fileprivate func turnOn(_ offer: PrivateSourceOffer, enabled: Bool) {
         for index in snapshot.sources.indices where snapshot.installedOffers[snapshot.sources[index].id] == offer.id {
             snapshot.sources[index].isEnabled = enabled
         }
         persist()
     }
 
-    private func uninstall(_ offer: PrivateSourceOffer) {
+    fileprivate func uninstall(_ offer: PrivateSourceOffer) {
         let removing = Set(snapshot.installedOffers.filter { $0.value == offer.id }.map(\.key))
         for id in removing { session.remove(id) }
         snapshot.installedOffers = snapshot.installedOffers.filter { $0.value != offer.id }
@@ -411,13 +414,13 @@ struct PrivateInterfaceView: View {
         persist()
     }
 
-    private func toggle(_ source: VodSource, enabled: Bool) {
+    fileprivate func toggle(_ source: VodSource, enabled: Bool) {
         guard let index = snapshot.sources.firstIndex(where: { $0.id == source.id }) else { return }
         snapshot.sources[index].isEnabled = enabled
         persist()
     }
 
-    private func openCatalog(_ source: VodSource) {
+    fileprivate func openCatalog(_ source: VodSource) {
         guard source.isEnabled else {
             message = "先在成人源列表启用「\(source.name)」，然后浏览。"
             return
@@ -432,7 +435,7 @@ struct PrivateInterfaceView: View {
         }
     }
 
-    private func deleteSources(at offsets: IndexSet) {
+    fileprivate func deleteSources(at offsets: IndexSet) {
         let deleting = Set(offsets.map { snapshot.sources[$0].id })
         for id in deleting { session.remove(id) }
         snapshot.sources.remove(atOffsets: offsets)
@@ -440,12 +443,12 @@ struct PrivateInterfaceView: View {
         persist()
     }
 
-    private func deleteLiveSources(at offsets: IndexSet) {
+    fileprivate func deleteLiveSources(at offsets: IndexSet) {
         snapshot.liveSources.remove(atOffsets: offsets)
         persist()
     }
 
-    private func deleteRepositories(at offsets: IndexSet) {
+    fileprivate func deleteRepositories(at offsets: IndexSet) {
         snapshot.repositoryURLs.remove(atOffsets: offsets)
         if snapshot.repositoryURLs.isEmpty { enabled = false }
         persist()

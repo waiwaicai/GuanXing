@@ -76,8 +76,8 @@ public struct PrivateLibraryFiles: Sendable {
     }
 }
 
-enum PrivateFileProtection {
-    static func write(_ data: Data, to url: URL) throws {
+public enum PrivateFileProtection {
+    public static func write(_ data: Data, to url: URL) throws {
         // 加密保护在数据落盘前设置；不以其作为不加密可写文件的替代。
         try data.write(to: url, options: [.atomic, .completeFileProtection])
         #if os(iOS) || os(tvOS) || os(watchOS)

@@ -45,11 +45,10 @@ extension PrivateInterfaceView {
             let pageURL = url.deletingLastPathComponent().appendingPathComponent(documentID + ".html")
             let html = """
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-            <title>观星隐私库密码学备份</title>
+            <title>观星隐私库备份</title>
             <style>body{background:#090c13;color:#f7f9fc;font:17px system-ui;padding:24px}a{color:#f5ba59}small{color:#a3adc1}</style>
-            <h1>观星 · 私有索引</h1><p><small>仅包含成人源配置、已安装目录和私有直播列表。不包含视频、收藏、历史或普通片库。</small></p>
-            <a download="\(documentID).html" href="\(pageURL.lastPathComponent)">保存隐私库备份</a>
-            <p><small>回到隐私页点“导入隐私库”，选择本 HTML，再确认替换。</small></p>
+            <h1>观星 · 私有索引</h1><p><small>仅包含成人源配置、已安装目录和私有直播列表。不包含视频、收藏、历史或普通片库。文件以本机文件保护保存，不是加密包，请自行保管。</small></p>
+            <p><small>分享面板中选择“存储到文件”，保留 HTML 和 TXT 两个文件。回到隐私页点“导入隐私库”，选择 HTML 再确认替换。</small></p>
             """
             guard let bytes = html.data(using: .utf8) else { throw PrivateViewError.unavailable }
             try PrivateFileProtection.write(bytes, to: pageURL)
@@ -79,7 +78,8 @@ extension PrivateInterfaceView {
     }
 }
 
-struct TransferFile: Codable, Transferable {
+struct TransferFile: Identifiable, Codable, Transferable, Hashable {
+    var id: String { url.path + "|" + payload.path }
     let url: URL
     let payload: URL
 
@@ -329,6 +329,7 @@ struct PrivatePlayerView: View {
         }
         .navigationBarBackButtonHidden(true).toolbar(.hidden, for: .navigationBar)
         .task { await prepare() }
+        .onChange(of: source.isEnabled) { _, enabled in if !enabled, session?.revoked != true { dismiss() } }
         .onChange(of: model?.duration ?? 0) { _, _ in if let model { applyInitialSeek(model, allowInitiate: false) } }
         .onChange(of: model?.isPlaying ?? false) { _, active in if let model, active { applyInitialSeek(model, allowInitiate: true) } }
         .onDisappear {

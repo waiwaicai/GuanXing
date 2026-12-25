@@ -107,7 +107,7 @@ public struct PrivateCatalogClient: Sendable {
         return value.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first?.hasSuffix(".m3u8") == true
     }
 
-    static func allowsHLS(_ url: String, for source: VodSource) -> Bool {
+    public static func allowsHLS(_ url: String, for source: VodSource) -> Bool {
         let original = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !original.contains("#") else { return false }
         let schemeMarker = "://"
@@ -146,7 +146,7 @@ public struct PrivateCatalogClient: Sendable {
         return true
     }
 
-    static func dedup(_ values: [VodItem]) -> [VodItem] {
+    public static func dedup(_ values: [VodItem]) -> [VodItem] {
         var seen = Set<String>()
         return values.filter { seen.insert($0.vodID).inserted }
     }

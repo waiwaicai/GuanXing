@@ -130,6 +130,10 @@ struct RouteDestination: View {
             ImportCenterView()
         case .about:
             AboutView()
+        case .privatePlayer, .privateResumePlayback:
+            Text("请通过隐私入口打开私人内容。").font(.caption).foregroundStyle(GXTheme.secondaryText)
+                .onAppear { if !app.isIsolated { app.pendingPrivateOpen = true } }
+                .onDisappear { if !app.isIsolated { app.pendingPrivateOpen = false } }
         }
     }
 }

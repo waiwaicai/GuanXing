@@ -81,8 +81,7 @@ enum Route: Hashable {
     case sourceManager
     case importCenter
     case about
-    case privatePlayer(PlayerLaunch)
-    case privateResumePlayback(PrivatePlaybackProgress, Int, Int, PlayLine)
+    // 这些路由仅保留类型契约；普通导航容器不得构造或渲染存储视频内容的私有页面。
 }
 
 struct PlayerLaunch: Hashable {

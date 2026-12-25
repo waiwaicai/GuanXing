@@ -18,6 +18,7 @@ final class AppModel {
     var isReady = false
     var isIsolated = false
     var privateSessionToken: UUID?
+    var pendingPrivateOpen = false
     var importMessage: ImportAlert?
     var isRefreshingHealth = false
     var isRefreshingSubscriptions = false
