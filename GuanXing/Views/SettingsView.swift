@@ -207,7 +207,7 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         .accessibilityHidden(true)
         .frame(maxWidth: .infinity, alignment: .trailing)
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "关于")
             actionCard(
                 icon: "sparkles",
