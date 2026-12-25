@@ -133,13 +133,14 @@ struct PlayerView: View {
             }
             Spacer()
             Button {
-                app.toggleFavorite(launch.item)
+                if !launch.isPrivate { app.toggleFavorite(launch.item) }
             } label: {
                 Image(systemName: app.isFavorite(launch.item) ? "star.fill" : "star")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(app.isFavorite(launch.item) ? GXTheme.gold : .white)
+                    .foregroundStyle(!launch.isPrivate && app.isFavorite(launch.item) ? GXTheme.gold : .white)
                     .frame(width: 36, height: 36)
             }
+            .disabled(launch.isPrivate)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
@@ -480,6 +481,7 @@ struct PlayerView: View {
     /// 每 6 秒把当前进度落到片库，这样即使 App 被系统杀掉，
     /// 「观看记录」里也有一条最近的进度，而不是只在正常退出时才写。
     private func startHistoryWriter() {
+        guard !launch.isPrivate else { return }
         historyWriter?.cancel()
         historyWriter = Task { @MainActor in
             while !Task.isCancelled {
@@ -491,6 +493,7 @@ struct PlayerView: View {
     }
 
     private func saveProgress() {
+        guard !launch.isPrivate else { return }
         guard let model = self.model, let snapshot = model.progressSnapshot() else { return }
         app.recordProgress(
             item: launch.item,
