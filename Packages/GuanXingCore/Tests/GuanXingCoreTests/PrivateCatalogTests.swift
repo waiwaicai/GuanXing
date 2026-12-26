@@ -217,7 +217,8 @@ final class PrivateSourceDownloadTests: XCTestCase {
         XCTAssertEqual(loadedSource.isAdult, true)
         let expectedDate = (source.createdAt.timeIntervalSince1970 * 1000).rounded() / 1000
         XCTAssertEqual(loaded.sources.first?.createdAt.timeIntervalSince1970 ?? 0, expectedDate, accuracy: 1)
-        XCTAssertEqual(loaded.installedCatalog[source.id], offer.id)
+        let catalogID: String? = loaded.installedCatalog[source.id]
+        XCTAssertEqual(catalogID, offer.id)
         XCTAssertEqual(loaded.liveSources.count, 1)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970

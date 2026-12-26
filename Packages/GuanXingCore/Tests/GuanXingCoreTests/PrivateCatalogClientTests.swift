@@ -189,7 +189,7 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(URLComponents(string: before)?.host, "hls.hentaicity.com")
         XCTAssertEqual(source.api, PrivateSourceCatalog.hentaiCityAPI)
         let allowed = SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: true, originAPI: source.api)
-        XCTAssertTrue(allowed, "actual API=\(source.api)")
+        XCTAssertTrue(allowed, "allow within same source/doc")
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: before, isPrivate: true, originAPI: source.api))
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: false, originAPI: source.api))
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: true, originAPI: "https://www.hentaicity.com/vod"))
