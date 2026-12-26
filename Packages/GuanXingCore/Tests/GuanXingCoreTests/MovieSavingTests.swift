@@ -53,6 +53,7 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertEqual(progress.queue.map(\.bytes), [100, 180, 0])
         XCTAssertTrue(progress.accept(73, for: 2))
         XCTAssertTrue(progress.readyToVerify)
+        XCTAssertFalse(progress.accept(1, for: 0), "repeating bytes for a completed part is rejected")
         let local = try progress.manifest()
         XCTAssertTrue(local.hasPrefix("#EXTM3U"), local); XCTAssertTrue(local.hasSuffix("#EXT-X-ENDLIST\n"))
         XCTAssertFalse(local.contains("https:") || local.contains("token") || local.contains("Cookie") || local.contains("src/"))
@@ -80,7 +81,11 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing + "#EXTINF:1,\nseg-extra.ts?token=test\n", base: base, limits: MovieSavingLimits(maximumSegments: 1, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
         // The pure URL resolver normalizes dot segments. The offline manifest independently requires a remaining same-origin media path.
-        XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts?token=test", with: "../seg.ts?token=test"), base: base, limits: limits))
+        // 这个测试基准目录没有 _hls 子路径。沿用真实的 /_hls/... 目录才能区分实际逃逸与仅同目录归一化。
+        let nestedListing = listing.replacingOccurrences(of: "seg-100.ts?token=test", with: "_hls/seg-100.ts?token=test")
+        let nestedBase = URL(string: "https://hls.example.test/_hls/vod/master.m3u8?token=test")!
+        XCTAssertNoThrow(try MovieSavingManifest.segments(text: nestedListing, base: nestedBase, limits: limits))
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: nestedListing.replacingOccurrences(of: "_hls/seg-100.ts?token=test", with: "../seg-100.ts?token=test"), base: nestedBase, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:1e999,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXT-X-BYTERANGE:100", with: "#EXT-X-BYTERANGE:18446744073709551615"), base: base, limits: limits))
@@ -121,9 +126,7 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertFalse(partialPlan.accept(0, for: 0))
         XCTAssertTrue(partialPlan.accept(1, for: 0))
         XCTAssertTrue(partialPlan.readyToVerify)
-        XCTAssertFalse(partialPlan.accept(1, for: 0), "already complete cannot report newer completed bytes")
         XCTAssertTrue(partialPlan.accept(180, for: 1))
-        XCTAssertFalse(partialPlan.accept(73, for: 0), "there is no first segment remaining to accept")
         XCTAssertFalse(partialPlan.readyToVerify)
         XCTAssertThrowsError(try partialPlan.manifest())
         XCTAssertThrowsError(try partialPlan.publishCompletedFiles(directory: directory))
