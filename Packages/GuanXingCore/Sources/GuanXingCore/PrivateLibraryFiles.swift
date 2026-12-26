@@ -130,35 +130,29 @@ public enum PrivateResumeStorage {
         let existing = values.first { $0.id == entry.id }
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0,
               shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
-        var entry = entry
-        if invalidate == .watched || (invalidate != .playback && invalidate != .interrupted && (entry.isWatched || existing?.isWatched == true)) { entry.position = entry.duration }
-        var output = values.filter { $0.id != entry.id }
-        output.insert(entry, at: 0)
+        var next = entry
+        if invalidate == .watched || (invalidate != .playback && invalidate != .interrupted && (entry.isWatched || existing?.isWatched == true)) { next.position = next.duration }
+        if let existing, existing.position == next.position, existing.duration == next.duration,
+           existing.lineName == next.lineName, existing.episodeIndex == next.episodeIndex { return values }
+        var output = values.filter { $0.id != next.id }
+        output.insert(next, at: 0)
         return output
     }
 
-    public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
-        values.filter { $0.item.sourceID != sourceID }
-    }
-
     /// 新集可单独保存；同一集重开可向前恢复，但不能用播放错误、倒回或未播完的数据抹掉已经确认的章节。
+    /// 普通写入允许前进，绝不由回退覆盖已保存点；播放故障和正常关闭是明确的不同状态。
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
-        if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
-        if invalidate == .playback { return value.isWatched && value.position >= value.duration - 10 }
-        if invalidate == .interrupted { return saved == nil && value.position >= 1 && value.position < value.duration }
+        if invalidate == .watched { return saved != nil || value.isWatched }
+        if invalidate == .playback { return value.isWatched }
+        if invalidate == .interrupted { return saved == nil && value.position < value.duration }
         if let saved {
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
-            if sameEpisode {
-                if saved.isWatched { return value.isWatched && value.position >= value.duration - 10 }
-                return value.position >= saved.position - 2.0
-            }
-            return true
+            if sameEpisode { return value.position >= saved.position - 2.0 }
         }
-        return value.position >= 1
+        return true
     }
 }
-
 public enum SignedResumeInvalidation: Hashable, Sendable { case playback, interrupted, watched }
 
 public enum SignedResumeScope {
