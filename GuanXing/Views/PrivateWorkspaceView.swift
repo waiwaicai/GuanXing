@@ -44,7 +44,14 @@ struct PrivateSectionsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if showManager, mode == .manager { mode = .discover } }
         .task { await refreshDiscovery() }
-        .onChange(of: selectedSourceID) { _, _ in searchTask?.cancel() }
+        .onChange(of: selectedSourceID) { _, _ in
+            searchTask?.cancel()
+            searchGeneration += 1
+            searching = false
+            searchCompleted = false
+            searchResult = []
+            searchFailures = []
+        }
         .onChange(of: availableIDs) { _, ids in
             if !ids.contains(selectedSourceID) {
                 selectedSourceID = ids.first ?? ""
@@ -176,10 +183,6 @@ struct PrivateSectionsView: View {
             Section {
                 sourcePicker
             }.listRowBackground(GXTheme.surface)
-            if searching {
-                HStack(spacing: 8) { ProgressView().tint(GXTheme.gold); Text("正在搜索当前成人源…") }
-                    .font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
-            }
             if !searchResult.isEmpty {
                 Section("找到 \(searchResult.count) 部") {
                     ForEach(searchResult) { entry in
@@ -188,18 +191,28 @@ struct PrivateSectionsView: View {
                         }.listRowBackground(GXTheme.surface)
                     }
                 }
-            } else if !searching, let query = searchTextSnapshot {
-                Text("未找到与「\(query)」匹配的影片；结果只来自 \(selectedSource?.name ?? "")。")
-                    .font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
             }
             if !searchFailures.isEmpty {
                 Text("搜索暂不可用：" + searchFailures.joined(separator: "、") + "。请稍后重试，或切换其他已启用成人源。")
                     .font(.caption).foregroundStyle(GXTheme.danger).listRowBackground(GXTheme.surface)
             }
-        }.listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
+        }
+        .overlay {
+            if searching {
+                VStack(spacing: 10) {
+                    ProgressView().tint(GXTheme.gold)
+                    Text("正在搜索 \(selectedSource?.name ?? "当前成人源")…")
+                        .font(.caption).foregroundStyle(GXTheme.secondaryText)
+                }.padding(20).background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            } else if searchResult.isEmpty, searchFailures.isEmpty, searchCompleted {
+                Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入片名后点搜索；只在当前成人源内查找。" : "没有找到匹配的影片。")
+                    .font(.caption).foregroundStyle(GXTheme.secondaryText).padding(24).multilineTextAlignment(.center).allowsHitTesting(false)
+            }
+        }
+        .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
     }
 
-    @State private var searchTextSnapshot: String?
+    @State private var searchCompleted = false
 
     private var canSearch: Bool {
         selectedSource != nil && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !searching
@@ -211,9 +224,9 @@ struct PrivateSectionsView: View {
         let generation = searchGeneration
         let value = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, let source = selectedSource else { searchResult = []; searching = false; return }
-        searchTextSnapshot = value
         searchResult = []
         searchFailures = []
+        searchCompleted = false
         searching = true
         searchTask = Task {
             do {
@@ -225,7 +238,7 @@ struct PrivateSectionsView: View {
                 searchResult = []
                 searchFailures = [source.name]
             }
-            if generation == searchGeneration { searching = false }
+            if generation == searchGeneration { searching = false; searchCompleted = true }
         }
     }
 
