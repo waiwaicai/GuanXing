@@ -129,9 +129,12 @@ public struct MovieSavingPlan: Codable, Sendable {
     public let targetDirectory: URL
     public let originURL: URL
     public let media: URL
-    public let headers: [String: String]
     public let segments: [MovieSavingSegment]
     public var queue: [MovieSavingDownload]
+    /// 只保存脱敏后的传输头；解码与重新赋值也不能把凭据写回存档。
+    public var headers: [String: String] {
+        didSet { headers = headers.filter { !["cookie", "authorization"].contains($0.key.lowercased()) } }
+    }
     public init(id: UUID, media: URL, segments: [MovieSavingSegment], originURL: URL, headers: [String: String], targetDirectory: URL, retained: [MovieSavingDownload] = []) {
         let saved = Dictionary(retained.map { ($0.sequence, $0) }, uniquingKeysWith: { _, latest in latest })
         self.targetDirectory = targetDirectory
@@ -154,6 +157,14 @@ public struct MovieSavingPlan: Codable, Sendable {
     public var expected: UInt64 { queue.reduce(UInt64(0)) { total, download in
         total + (download.expected > 0 ? download.expected : (segments.first(where: { $0.sequence == download.sequence })?.expectedBytes ?? 0))
     } }
+    /// 累加已经写入的字节；拒绝空计数、重复完成以及会超过本段预期长度的数据。
+    public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
+        guard bytes > 0, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 && $0.bytes < $0.expected }) else { return false }
+        let remaining = queue[index].expected - queue[index].bytes
+        guard bytes <= remaining else { return false }
+        queue[index].bytes += bytes
+        return true
+    }
     /// Reset only raw byte counts after repairing a file; manifest metadata stays intact.
     public mutating func recount(bytes: UInt64, for sequence: Int, expected: UInt64) -> Bool {
         guard expected > 0, bytes <= expected, let index = queue.firstIndex(where: { $0.sequence == sequence }) else { return false }

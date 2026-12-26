@@ -42,15 +42,6 @@ jobs:
           cd Packages/GuanXingCore
           swift test 2>&1 | tee "$GITHUB_WORKSPACE/build/core-tests.log"
 
-      - name: Upload core test report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: GuanXing-core-tests-log
-          path: build/core-tests.log
-          retention-days: 7
-          if-no-files-found: ignore
-
       - name: Verify adult option manifests and media
         continue-on-error: true
         run: |
