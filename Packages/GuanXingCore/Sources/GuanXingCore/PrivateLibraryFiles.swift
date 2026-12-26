@@ -131,8 +131,9 @@ public enum PrivateResumeStorage {
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0 else { return values }
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
-        var next = entry
-        if invalidate == .watched || entry.isWatched { next.position = next.duration }
+        let next = entry
+        // Ordinary playback keeps its recorded position, including 990s. Only a real end or close uses the canonical endpoint.
+        if invalidate == .watched || (invalidate == nil && entry.isWatched) { var finished = entry; finished.position = finished.duration; var result = values.filter { $0.id != finished.id }; result.insert(finished, at: 0); return Array(result.prefix(maximumCount)) }
         if let existing, existing.position == next.position, existing.duration == next.duration, existing.lineName == next.lineName, existing.episodeIndex == next.episodeIndex { return values }
         var output = values.filter { $0.id != next.id }
         output.insert(next, at: 0)

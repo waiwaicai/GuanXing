@@ -83,9 +83,8 @@ public enum MovieSavingManifest {
                 guard allowed.contains(where: { line.hasPrefix($0) }) else { throw MovieSavingProblem.invalidManifest }
             }
             if line.hasPrefix("#EXTINF:") {
-                guard durationMilliseconds == nil, let value = Double(line.dropFirst(8).split(separator: ",").first ?? ""),
-                      value.isFinite, value >= 0, value <= 3600, value * 1000 <= Double(Int.max) else { throw MovieSavingProblem.invalidManifest }
-                let milliseconds = Int((value * 1000).rounded())
+                guard durationMilliseconds == nil, let durationScalar = Double(line.dropFirst(8).split(separator: ",").first ?? ""),
+                      durationScalar.isFinite, durationScalar >= 0, durationScalar <= 3600, let milliseconds = Optional(Int((durationScalar * 1000).rounded())) else { throw MovieSavingProblem.invalidManifest }
                 durationMilliseconds = milliseconds
                 continue
             }
@@ -157,11 +156,13 @@ public struct MovieSavingPlan: Codable, Sendable {
         self.id = id; self.media = media; self.originURL = originURL
         self.segments = segments
         self.savedHeaders = Self.safeHeaders(headers)
+        let defaultQueue = segments.enumerated().map { index, part in
+            MovieSavingDownload(sequence: index, id: id, partialName: id.uuidString + String(format: "-%08lld.part", index), localName: "segment-\(index).ts", expected: part.expectedBytes ?? 0, bytes: 0)
+        }
         let maximumBytes = segments.reduce(UInt64(0)) { total, part in
             let size = part.expectedBytes ?? 0
             return size > UInt64.max - total ? UInt64.max : total + size
         }
-        let defaultQueue = segments.map { MovieSavingDownload($0, id: id) }
         let planned = retained.isEmpty ? defaultQueue : Self.resumeEntries(segments: segments, id: id, directory: targetDirectory, retained: retained, maxSegments: 10_000, maxBytes: maximumBytes)
         self.queue = planned.count == segments.count ? planned : defaultQueue
     }
@@ -222,11 +223,10 @@ public struct MovieSavingPlan: Codable, Sendable {
     } }
     /// 新字节须大于零且不超剩余长度；已完成的段不会再次计数。
     public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
-        guard let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 }) else { return false }
+        guard bytes > 0, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 }) else { return false }
         let remaining = queue[index].expected - queue[index].bytes
-        guard bytes > 0, queue[index].bytes < queue[index].expected, bytes <= remaining else { return false }
+        guard bytes <= remaining else { return false }
         queue[index].bytes += bytes
-        if queue[index].bytes == queue[index].expected, let part = segments.first(where: { $0.sequence == sequence }) { queue[index].localName = part.localName }
         return true
     }
     /// Reset only raw byte counts after repairing a file; manifest metadata stays intact.

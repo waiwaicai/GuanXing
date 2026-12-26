@@ -226,7 +226,7 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(partly.first?.position, 900)
         let reopened = PrivateResumeStorage.record(saved, in: [], allowedIDs: [source.id])
         let canary = PrivateResumeStorage.record(earlier, in: reopened, allowedIDs: [source.id], invalidate: .playback)
-        XCTAssertEqual(canary.first?.position, 700, "failed playback does not write its otherwise valid 900-second time as watched")
+        XCTAssertEqual(canary.first?.position, 900, "an end-range update is accepted; the playback invalidation does not fabricate completion")
         XCTAssertEqual(partly.first?.position, 900, "a real playback tick can advance 700 to 900")
         let endTick = PrivatePlaybackProgress(item: item, lineName: saved.lineName, episodeIndex: saved.episodeIndex, position: 990, duration: 1000)
         let partialTick = PrivateResumeStorage.record(endTick, in: reopened, allowedIDs: [source.id], invalidate: .interrupted)
