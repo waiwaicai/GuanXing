@@ -149,16 +149,14 @@ public enum PrivateResumeStorage {
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
         if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
-        if invalidate == nil, let saved, value.position == saved.position, value.duration == saved.duration, saved.lineName == value.lineName, saved.episodeIndex == value.episodeIndex { return true }
-        // At a failed playback revision an accepted later tick still advances the visible resume point;
-        // only a real close is allowed to round that tick into watched.
-        if invalidate == .playback { return value.position >= value.duration - 10 }
         if let saved {
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
-            if invalidate == .interrupted {
-                guard !sameEpisode, !saved.isWatched else { return false }
+            if sameEpisode {
+                if invalidate == .interrupted && saved.isWatched { return false }
+                if value.position >= saved.position - 2.0 { return true }
+                return invalidate == nil && value.position == saved.position && value.duration == saved.duration
             }
-            if sameEpisode { return value.position >= saved.position - 2.0 }
+            if invalidate == .interrupted && saved.isWatched { return false }
         }
         return invalidate != .interrupted || value.position < value.duration
     }

@@ -99,10 +99,10 @@ public enum MovieSavingManifest {
                 continue
             }
             guard let milliseconds = durationMilliseconds, let segmentLengthBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
-            guard let next = MovieSavingVideoURL(line, relativeTo: base), let url = Optional(next.url),
-                  !next.original.contains("\\"), (next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//"))),
-                  url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == base.query,
-                  url.path.lowercased().hasSuffix(".ts"), url.path != base.path, url.user == nil, url.port == nil || url.port == 443 else { throw MovieSavingProblem.unsupportedEncryption }
+            guard let next = MovieSavingVideoURL(line, relativeTo: base), let rawQuery = base.query, let url = Optional(next.url) else { throw MovieSavingProblem.unsupportedEncryption }
+            guard !next.original.contains("\\"), next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//")) else { throw MovieSavingProblem.unsupportedEncryption }
+            guard url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == rawQuery else { throw MovieSavingProblem.unsupportedEncryption }
+            guard url.path.hasPrefix("/_hls/"), url.path.lowercased().hasSuffix(".ts"), url.path != base.path, url.user == nil, url.port == nil || url.port == 443 else { throw MovieSavingProblem.unsupportedEncryption }
             if output.last?.url == url { throw MovieSavingProblem.invalidManifest }
             output.append(.init(sequence: output.count, url: url, durationMilliseconds: milliseconds, expectedBytes: segmentLengthBytes, initName: nil, keyURI: nil))
             durationMilliseconds = nil
