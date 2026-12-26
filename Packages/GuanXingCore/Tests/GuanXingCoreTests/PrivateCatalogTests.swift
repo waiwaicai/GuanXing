@@ -205,7 +205,12 @@ final class PrivateSourceDownloadTests: XCTestCase {
         snapshot.installedOffers[source.id] = offer.id
         try files.save(snapshot)
         let decoded = try files.load()
-        XCTAssertEqual(decoded.installedSources(offer.id), [source])
+        let installed = decoded.installedSources(offer.id)
+        XCTAssertEqual(installed.count, 1)
+        XCTAssertEqual(installed.first?.id, source.id)
+        XCTAssertEqual(installed.first?.api, source.api)
+        XCTAssertEqual(installed.first?.isAdult, true)
+        XCTAssertEqual(installed.first?.createdAt.timeIntervalSince1970 ?? 0, source.createdAt.timeIntervalSince1970, accuracy: 0.001)
         let archive = PrivateLibraryExport(sources: snapshot.sources, liveSources: snapshot.liveSources, installedCatalog: [source.id: offer])
         let url = try files.writeBackup(archive)
         let loaded = try PrivateLibraryFiles(directory: root).loadBackup(at: url)

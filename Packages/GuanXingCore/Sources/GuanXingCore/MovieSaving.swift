@@ -130,7 +130,11 @@ public struct MovieSavingDownload: Codable, Hashable, Sendable {
     public var expected: UInt64
     public var bytes: UInt64
     enum CodingKeys: String, CodingKey { case sequence, partialName, localName, expected, bytes }
-    public init(_ part: MovieSavingSegment, id: UUID) { sequence = part.sequence; partialName = id.uuidString + String(format: "-%08lld.part", part.sequence); localName = part.localName; expected = part.expectedBytes ?? 0; bytes = 0 }
+    public init(_ part: MovieSavingSegment, id: UUID) {
+        self.sequence = part.sequence; self.partialName = id.uuidString + String(format: "-%08lld.part", part.sequence)
+        self.localName = part.localName; self.expected = part.expectedBytes ?? 0; self.bytes = 0
+    }
+    public init(sequence: Int, id: UUID, partialName: String, localName: String, expected: UInt64, bytes: UInt64) { self.sequence = sequence; self.partialName = partialName; self.localName = localName; self.expected = expected; self.bytes = bytes }
 }
 public struct MovieSavingPlan: Codable, Sendable {
     public let id: UUID
@@ -146,23 +150,39 @@ public struct MovieSavingPlan: Codable, Sendable {
         value.filter { !["cookie", "authorization"].contains($0.key.lowercased()) }
     }
     public init(id: UUID, media: URL, segments: [MovieSavingSegment], originURL: URL, headers: [String: String], targetDirectory: URL, retained: [MovieSavingDownload] = []) {
-        let saved = Dictionary(retained.map { ($0.sequence, $0) }, uniquingKeysWith: { _, latest in latest })
         self.targetDirectory = targetDirectory
         self.id = id; self.media = media; self.originURL = originURL
-        self.segments = segments.enumerated().map { index, part in
-            guard index == part.sequence, let prior = saved[part.sequence], prior.localName == part.localName,
-                  prior.expected > 0, prior.expected <= (part.expectedBytes ?? 0), prior.bytes <= prior.expected, !prior.partialName.isEmpty,
-                  !prior.partialName.contains("/"), !prior.partialName.contains("\\") else { return part }
-            return MovieSavingSegment(sequence: part.sequence, url: part.url, durationMilliseconds: part.durationMilliseconds, expectedBytes: prior.expected, initName: part.initName, keyURI: part.keyURI)
-        }
+        self.segments = segments
         self.savedHeaders = Self.safeHeaders(headers)
-        self.queue = self.segments.map { part in
-            var next = MovieSavingDownload(part, id: id)
-            guard let prior = saved[part.sequence], prior.localName == next.localName, prior.expected == next.expected,
-                  prior.bytes <= prior.expected, !prior.partialName.contains("/"), !prior.partialName.contains("\\") else { return next }
-            next.partialName = prior.partialName; next.bytes = prior.bytes
-            return next
+        let maximumBytes = segments.reduce(UInt64(0)) { total, part in
+            let size = part.expectedBytes ?? 0
+            return size > UInt64.max - total ? UInt64.max : total + size
         }
+        let defaultQueue = segments.map { MovieSavingDownload($0, id: id) }
+        let planned = retained.isEmpty ? defaultQueue : Self.resumeEntries(segments: segments, id: id, directory: targetDirectory, retained: retained, maxSegments: 10_000, maxBytes: maximumBytes)
+        self.queue = planned.count == segments.count ? planned : defaultQueue
+    }
+    public static func resumeEntries(segments: [MovieSavingSegment], id: UUID, directory: URL, retained: [MovieSavingDownload], maxSegments: Int, maxBytes: UInt64) -> [MovieSavingDownload] {
+        guard !segments.isEmpty, segments.count <= maxSegments, segments.count <= 10_000 else { return [] }
+        let directoryPath = directory.resolvingSymlinksInPath().standardizedFileURL.path
+        let total = segments.reduce(UInt64(0)) { total, part in
+            guard total <= maxBytes, let size = part.expectedBytes, size > 0, size <= maxBytes - total else { return UInt64.max }
+            return total + size
+        }
+        guard total <= maxBytes else { return [] }
+        let saved = Dictionary(retained.map { ($0.sequence, $0) }, uniquingKeysWith: { _, latest in latest })
+        var queue: [MovieSavingDownload] = []
+        for (index, part) in segments.enumerated() {
+            guard index == part.sequence, part.localName == "segment-\(index).ts", let size = part.expectedBytes, size > 0,
+                  part.url.host?.lowercased() == segments[0].url.host?.lowercased(), part.url.fragment == nil else { return [] }
+            let next = MovieSavingDownload(part, id: id)
+            guard let prior = saved[part.sequence], !prior.partialName.isEmpty, prior.partialName == URL(fileURLWithPath: prior.partialName).lastPathComponent,
+                  !prior.partialName.contains("/"), !prior.partialName.contains("\\"), prior.localName == next.localName,
+                  prior.expected == size, prior.bytes <= size,
+                  directory.appendingPathComponent(prior.partialName).resolvingSymlinksInPath().deletingLastPathComponent().path == directoryPath else { return [] }
+            queue.append(MovieSavingDownload(sequence: part.sequence, id: id, partialName: prior.partialName, localName: part.localName, expected: size, bytes: prior.bytes))
+        }
+        return queue
     }
     public var expected: UInt64 { queue.reduce(UInt64(0)) { total, download in
         total + (download.expected > 0 ? download.expected : (segments.first(where: { $0.sequence == download.sequence })?.expectedBytes ?? 0))
@@ -183,7 +203,10 @@ public struct MovieSavingPlan: Codable, Sendable {
         return true
     }
     public var readyToVerify: Bool { !segments.isEmpty && queue.count == segments.count && segments.allSatisfy { part in
-        queue.contains { $0.sequence == part.sequence && $0.localName == part.localName && $0.expected == (part.expectedBytes ?? 0) && $0.expected > 0 && $0.bytes == $0.expected }
+        let expected = part.expectedBytes ?? 0
+        return queue.contains { item in
+            item.sequence == part.sequence && item.localName == part.localName && item.expected == expected && expected > 0 && item.bytes == expected
+        }
     } }
     public func manifest() throws -> String {
         guard readyToVerify, segments.allSatisfy({ $0.sequence >= 0 && $0.durationMilliseconds >= 0 && !$0.localName.contains("/") && ($0.expectedBytes ?? 0) > 0 && $0.keyURI == nil && $0.initName == nil }) else { throw MovieSavingProblem.partialTransfer }
@@ -208,6 +231,7 @@ public enum MovieSavingFile {
         return number.uint64Value
     }
     public static func verify(_ plan: MovieSavingPlan, directory: URL) throws -> String {
+        guard plan.readyToVerify, !plan.segments.isEmpty, plan.queue.count == plan.segments.count else { throw MovieSavingProblem.partialTransfer }
         for entry in plan.segments {
             guard let actual = try? byteCount(directory.appendingPathComponent(entry.localName)), actual == entry.expectedBytes else { throw MovieSavingProblem.partialTransfer }
         }

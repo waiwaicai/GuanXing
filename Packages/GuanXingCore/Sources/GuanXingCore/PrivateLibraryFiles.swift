@@ -131,14 +131,32 @@ public enum PrivateResumeStorage {
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0,
               shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
         var entry = entry
-        // 旧会话的已看状态不等于这轮重播实际播放到了结尾。
-        let isRefreshedState = invalidate != .playback && invalidate != .interrupted
-        if invalidate == .watched || (isRefreshedState && (entry.isWatched || existing?.isWatched == true)) { entry.position = entry.duration }
+        if invalidate == .watched || (invalidate != .playback && invalidate != .interrupted && (entry.isWatched || existing?.isWatched == true)) { entry.position = entry.duration }
         var output = values.filter { $0.id != entry.id }
         output.insert(entry, at: 0)
         return output
     }
 
+    public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
+        values.filter { $0.item.sourceID != sourceID }
+    }
+
+    /// 新集可单独保存；同一集重开可向前恢复，但不能用播放错误、倒回或未播完的数据抹掉已经确认的章节。
+    public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
+        guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
+        if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
+        if invalidate == .playback { return value.isWatched && value.position >= value.duration - 10 }
+        if invalidate == .interrupted { return saved == nil && value.position >= 1 && value.position < value.duration }
+        if let saved {
+            let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
+            if sameEpisode {
+                if saved.isWatched { return value.isWatched && value.position >= value.duration - 10 }
+                return value.position >= saved.position - 2.0
+            }
+            return true
+        }
+        return value.position >= 1
+    }
     public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
         values.filter { $0.item.sourceID != sourceID }
     }

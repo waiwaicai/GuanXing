@@ -49,7 +49,7 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertFalse(progress.accept(0, for: 0))
         XCTAssertFalse(progress.accept(UInt64.max, for: 1))
         XCTAssertFalse(progress.readyToVerify)
-        XCTAssertTrue(progress.accept(180, for: 1)); XCTAssertTrue(progress.accept(73, for: 2))
+        XCTAssertTrue(progress.accept(180, for: 1)); XCTAssertTrue(progress.accept(73, for: 2)); print("MovieProgress",progress.readyToVerify,progress.queue.map(\.expected),progress.queue.map(\.bytes),progress.queue.map(\.localName),progress.segments.map(\.localName))
         XCTAssertTrue(progress.readyToVerify)
         let local = try progress.manifest()
         XCTAssertTrue(local.hasPrefix("#EXTM3U"), local); XCTAssertTrue(local.hasSuffix("#EXT-X-ENDLIST\n"))
@@ -75,7 +75,7 @@ final class MovieSavingTests: XCTestCase {
         let unaccounted = playlist([(100, "2")]).replacingOccurrences(of: "#EXT-X-ENDLIST", with: "#EXTINF:2.0,\nfoo.ts\n#EXT-X-ENDLIST")
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: unaccounted, base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: base, limits: MovieSavingLimits(maximumSegmentBytes: 99, maximumBytes: 4096)))
-        XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: base, limits: MovieSavingLimits(maximumSegments: 0, maximumBytes: 4096)))
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing + "#EXTINF:1,\nseg-extra.ts?token=test\n", base: base, limits: MovieSavingLimits(maximumSegments: 1, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts?token=test", with: "../seg.ts?token=test"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
@@ -84,8 +84,12 @@ final class MovieSavingTests: XCTestCase {
     }
 
     func testActualFilesMustMatchEveryLengthBeforeOfflinePlaylistIsPublished() throws {
-        let entries = try segments(), full = plan(entries)
-        XCTAssertThrowsError(try MovieSavingFile.verify(full, directory: directory)) // 不存在文件不能通过
+        let entries = try segments(), initial = plan(entries)
+        // 即使外部文件占位且长度正确，未报告下载完成的计划也不能发布。
+        for entry in initial.segments { let file = directory.appendingPathComponent(entry.localName); try Data(repeating: 0x47, count: Int(entry.expectedBytes ?? 0)).write(to: file, options: .atomic) }
+        XCTAssertThrowsError(try MovieSavingFile.verify(initial, directory: directory))
+        var full = initial
+        for entry in full.queue { XCTAssertTrue(full.accept(entry.expected, for: entry.sequence)) }
         for entry in full.segments {
             let path = directory.appendingPathComponent(entry.localName)
             try Data(repeating: 0x47, count: Int(entry.expectedBytes ?? 0)).write(to: path, options: .atomic)
@@ -112,6 +116,15 @@ final class MovieSavingTests: XCTestCase {
     }
 
     func testPausedPlanDoesNotMisrepresentPartialBytesAsCompletedMovie() throws {
+        var partialPlan = plan(try segments())
+        XCTAssertFalse(partialPlan.accept(98, for: 0))
+        XCTAssertTrue(partialPlan.accept(99, for: 0))
+        XCTAssertFalse(partialPlan.readyToVerify)
+        XCTAssertThrowsError(try partialPlan.manifest())
+        XCTAssertTrue(partialPlan.accept(1, for: 0))
+        XCTAssertTrue(partialPlan.accept(180, for: 1))
+        XCTAssertFalse(partialPlan.readyToVerify)
+        XCTAssertThrowsError(try partialPlan.manifest())
         var record = MovieSavingRecord(title: "测试片名", privacyProtected: true)
         record.completedBytes = 160; record.expectedBytes = 320
         XCTAssertEqual(record.fraction, 0.5)
