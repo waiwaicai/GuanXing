@@ -80,7 +80,7 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing + "#EXTINF:1,\nseg-extra.ts?token=test\n", base: base, limits: MovieSavingLimits(maximumSegments: 1, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
         let escaped = MovieSavingVideoURL("../seg.ts?token=test", relativeTo: base)
-        XCTAssertFalse(escaped != nil)
+        XCTAssertNil(escaped)
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:1e999,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXT-X-BYTERANGE:100", with: "#EXT-X-BYTERANGE:18446744073709551615"), base: base, limits: limits))
@@ -88,15 +88,17 @@ final class MovieSavingTests: XCTestCase {
 
     func testActualFilesMustMatchEveryLengthBeforeOfflinePlaylistIsPublished() throws {
         let entries = try segments(), initial = plan(entries)
-        // 即使外部文件占位且长度正确，未报告下载完成的计划也不能发布。
-        for entry in initial.segments { let file = directory.appendingPathComponent(entry.localName); try Data(repeating: 0x47, count: Int(entry.expectedBytes ?? 0)).write(to: file, options: .atomic) }
-        XCTAssertThrowsError(try MovieSavingFile.verify(initial, directory: directory))
+        // 已完成段在尚未写入实际媒体文件时，不可只凭计数发布。
         var full = initial
         for entry in full.queue { XCTAssertTrue(full.accept(entry.expected, for: entry.sequence)) }
-        for entry in full.segments {
-            let path = directory.appendingPathComponent(entry.localName)
-            try Data(repeating: 0x47, count: Int(entry.expectedBytes ?? 0)).write(to: path, options: .atomic)
+        XCTAssertThrowsError(try full.publishCompletedFiles(directory: directory))
+        XCTAssertThrowsError(try MovieSavingFile.verify(full, directory: directory))
+        for entry in full.queue {
+            let source = directory.appendingPathComponent(entry.partialName)
+            try Data(repeating: 0x47, count: Int(entry.bytes)).write(to: source, options: .atomic)
         }
+        try full.publishCompletedFiles(directory: directory)
+        XCTAssertFalse(full.queue.contains { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0.partialName).path) })
         try Data(try full.manifest().utf8).write(to: directory.appendingPathComponent("local.m3u8"), options: .atomic)
         let localURL = directory.appendingPathComponent("local.m3u8")
         let contents = try String(contentsOf: localURL, encoding: .utf8)
@@ -123,7 +125,7 @@ final class MovieSavingTests: XCTestCase {
         var partialPlan = plan(try segments())
         XCTAssertTrue(partialPlan.accept(99, for: 0))
         XCTAssertFalse(partialPlan.readyToVerify)
-        XCTAssertFalse(partialPlan.accept(1, for: 0))
+        XCTAssertFalse(partialPlan.accept(0, for: 0))
         XCTAssertTrue(partialPlan.accept(1, for: 0))
         XCTAssertTrue(partialPlan.readyToVerify)
         XCTAssertTrue(partialPlan.accept(100, for: 0))

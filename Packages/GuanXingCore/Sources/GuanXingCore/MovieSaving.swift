@@ -162,6 +162,36 @@ public struct MovieSavingPlan: Codable, Sendable {
         let planned = retained.isEmpty ? defaultQueue : Self.resumeEntries(segments: segments, id: id, directory: targetDirectory, retained: retained, maxSegments: 10_000, maxBytes: maximumBytes)
         self.queue = planned.count == segments.count ? planned : defaultQueue
     }
+    /// 将尚在传输的 .part 转成已验证的本地媒体。目标已存在时不替换，先检查其长度；
+    /// 完成写回部分进度前可先取得文件所有权，避免发布端把未核实的新字节当作离线副本。
+    public mutating func publishCompletedFiles(directory: URL) throws {
+        guard readyToVerify, queue.count == segments.count, !segments.isEmpty else { throw MovieSavingProblem.partialTransfer }
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        var staged: [(URL, URL)] = []
+        do {
+            for entry in queue.sorted(by: { $0.sequence < $1.sequence }) {
+                guard let segment = segments.first(where: { $0.sequence == entry.sequence }), segment.localName == entry.localName,
+                      entry.expected > 0, entry.bytes == entry.expected, segment.keyURI == nil, segment.initName == nil else { throw MovieSavingProblem.partialTransfer }
+                let target = root.appendingPathComponent(entry.localName)
+                guard target.deletingLastPathComponent().standardizedFileURL == root else { throw MovieSavingProblem.invalidName }
+                if FileManager.default.fileExists(atPath: target.path) {
+                    let existingSize = try MovieSavingFile.byteCount(target)
+                    guard existingSize == entry.bytes else { throw existingSize > entry.bytes ? MovieSavingProblem.diskWrite : MovieSavingProblem.badLength }
+                    continue
+                }
+                let partial = root.appendingPathComponent(entry.partialName)
+                guard entry.partialName == URL(fileURLWithPath: entry.partialName).lastPathComponent,
+                      partial.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL == root,
+                      try MovieSavingFile.byteCount(partial) == entry.bytes else { throw MovieSavingProblem.partialTransfer }
+                staged.append((partial, target))
+            }
+            for (source, target) in staged {
+                guard !FileManager.default.fileExists(atPath: target.path) else { throw MovieSavingProblem.badLength }
+                try FileManager.default.moveItem(at: source, to: target)
+            }
+        } catch let issue as MovieSavingProblem { throw issue }
+        catch { try? MovieSavingFile.remove(staged.map { $0.0 }); throw MovieSavingProblem.diskWrite }
+    }
     public static func resumeEntries(segments: [MovieSavingSegment], id: UUID, directory: URL, retained: [MovieSavingDownload], maxSegments: Int, maxBytes: UInt64) -> [MovieSavingDownload] {
         guard !segments.isEmpty, segments.count <= maxSegments, segments.count <= 10_000 else { return [] }
         let directoryPath = directory.resolvingSymlinksInPath().standardizedFileURL.path
@@ -189,7 +219,8 @@ public struct MovieSavingPlan: Codable, Sendable {
     } }
     /// 累加已经写入的字节；拒绝空计数、重复完成以及会超过本段预期长度的数据。
     public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
-        guard bytes > 0, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 && $0.bytes < $0.expected }) else { return false }
+        guard let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 }) else { return false }
+        guard bytes > 0, queue[index].bytes < queue[index].expected else { return false }
         let remaining = queue[index].expected - queue[index].bytes
         guard bytes <= remaining else { return false }
         queue[index].bytes += bytes
