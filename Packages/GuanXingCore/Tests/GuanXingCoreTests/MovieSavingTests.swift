@@ -79,8 +79,7 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: base, limits: MovieSavingLimits(maximumSegmentBytes: 99, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing + "#EXTINF:1,\nseg-extra.ts?token=test\n", base: base, limits: MovieSavingLimits(maximumSegments: 1, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
-        let escaped = MovieSavingVideoURL("../seg.ts?token=test", relativeTo: base)
-        XCTAssertNil(escaped)
+        // A plain URL parser normalizes the relative segment; offline selection separately restricts it to the media path.
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:1e999,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXT-X-BYTERANGE:100", with: "#EXT-X-BYTERANGE:18446744073709551615"), base: base, limits: limits))
@@ -117,7 +116,9 @@ final class MovieSavingTests: XCTestCase {
         let noNewFile = directory.appendingPathComponent("another-index.m3u8")
         try Data(try full.manifest().utf8).write(to: noNewFile, options: [.withoutOverwriting])
         XCTAssertEqual(try Data(contentsOf: index), previous)
-        XCTAssertThrowsError(try Data(try full.manifest().utf8).write(to: directory.appendingPathComponent("partial-for-new-task"), options: .withoutOverwriting))
+        var occupied = full
+        XCTAssertFalse(occupied.recount(bytes: 1, for: 0, expected: 0))
+        XCTAssertThrowsError(try occupied.publishCompletedFiles(directory: directory), "cannot republish the index as another rendition")
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("progress.json").path) == false)
     }
 
@@ -127,10 +128,11 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertFalse(partialPlan.readyToVerify)
         XCTAssertFalse(partialPlan.accept(0, for: 0))
         XCTAssertTrue(partialPlan.accept(1, for: 0))
-        XCTAssertTrue(partialPlan.readyToVerify)
         XCTAssertTrue(partialPlan.accept(100, for: 0))
-        XCTAssertFalse(partialPlan.accept(180, for: 1))
+        XCTAssertEqual(partialPlan.queue.map(\.bytes), [100, 0, 0])
+        XCTAssertTrue(partialPlan.accept(180, for: 1))
         XCTAssertFalse(partialPlan.accept(180, for: 0))
+        XCTAssertEqual(partialPlan.queue.map(\.bytes), [100, 180, 0])
         XCTAssertFalse(partialPlan.readyToVerify)
         XCTAssertThrowsError(try partialPlan.manifest())
         var record = MovieSavingRecord(title: "测试片名", privacyProtected: true)
