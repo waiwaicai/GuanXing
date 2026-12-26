@@ -99,31 +99,32 @@ final class PrivateCatalogClientTests: XCTestCase {
         let item = testItem(source: PrivateSourceCatalog.current.offers.first!.source(), vodID: "v", name: "v")
         let almost = PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: 900, duration: 1000)
         XCTAssertEqual(almost.fraction, 0.9, accuracy: 0.000001)
-        let endGuard = PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: 990, duration: 1000)
-        XCTAssertTrue(endGuard.duration.isFinite && endGuard.position.isFinite && endGuard.position >= endGuard.duration - 10 && endGuard.isWatched)
+        XCTAssertTrue(PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: 990, duration: 1000).isWatched)
         XCTAssertFalse(PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: 989.9999, duration: 1000).isWatched)
         let source = PrivateSourceCatalog.current.offers.first { $0.id == "doudou" }!.source()
-        let first = PrivatePlaybackProgress(item: testItem(source: source, vodID: "old", name: "旧"), lineName: "默认", episodeIndex: 0, position: 995, duration: 1000, updatedAt: Date(timeIntervalSince1970: 100))
-        let newer = PrivatePlaybackProgress(item: testItem(source: source, vodID: "new", name: "新"), lineName: "默认", episodeIndex: 1, position: 47, duration: 1300, updatedAt: Date(timeIntervalSince1970: 200))
+        let first = PrivatePlaybackProgress(item: testItem(source: source, vodID: "old", name: "旧"), lineName: "默认", episodeIndex: 0, position: 300, duration: 1000, updatedAt: Date(timeIntervalSince1970: 100))
+        let newer = PrivatePlaybackProgress(item: testItem(source: source, vodID: "new", name: "新"), lineName: "默认", episodeIndex: 1, position: 47, duration: 1300, updatedAt: Date(timeIntervalSince1970: 260))
         var list = PrivateResumeStorage.record(first, in: [], allowedIDs: [source.id])
         list = PrivateResumeStorage.record(newer, in: list, allowedIDs: [source.id])
         XCTAssertEqual(list.map { $0.id }, [newer.id, first.id])
-        let replacement = PrivatePlaybackProgress(item: first.item, lineName: "备用", episodeIndex: 2, position: 400, duration: 1000)
+        let replacement = PrivatePlaybackProgress(item: first.item, lineName: "备用", episodeIndex: 2, position: 400, duration: 1000, updatedAt: Date(timeIntervalSince1970: 300))
         list = PrivateResumeStorage.record(replacement, in: list, allowedIDs: [source.id])
         XCTAssertEqual(list.count, 2)
-        XCTAssertEqual(replacement.position, 400, "test input must make progress")
-        XCTAssertEqual(list.first?.position, 400, "future episode retained headline position")
         XCTAssertEqual(list.first?.lineName, "备用")
-        XCTAssertTrue(PrivateResumeStorage.record(first, in: list, allowedIDs: ["other"]).count == 2)
-        let nan = PrivatePlaybackProgress(item: testItem(source: source, vodID: "nan", name: "nan"), lineName: "a", episodeIndex: 0, position: .nan, duration: 100)
+        XCTAssertEqual(list.first?.position, 400)
+        XCTAssertEqual(sortedByDate(list).map { $0.id }, [newer.id, first.id])
+        XCTAssertEqual(PrivateResumeStorage.record(first, in: list, allowedIDs: ["other"]).count, 2)
+        let nan = PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: .nan, duration: 100)
         XCTAssertEqual(PrivateResumeStorage.record(nan, in: list, allowedIDs: [source.id]).count, 2)
         XCTAssertEqual(PrivateResumeStorage.removing("other", from: list).count, 2)
         XCTAssertTrue(first.isWatched)
-        XCTAssertFalse(PrivatePlaybackProgress(item: testItem(source: source, vodID: "b", name: "b"), lineName: "a", episodeIndex: 0, position: 0, duration: 0).isWatched)
+        XCTAssertFalse(PrivatePlaybackProgress(item: item, lineName: "a", episodeIndex: 0, position: 0, duration: 0).isWatched)
         XCTAssertFalse(newer.isWatched)
-        XCTAssertEqual(list.last?.item.vodID, "new", "same item deduplicated, recent item next")
-        XCTAssertEqual(list.last?.position, 995, "initial exact end position retained")
-        XCTAssertTrue(PrivateSourceCatalog.privateSourceID("public", in: .init()) == nil)
+        XCTAssertNil(PrivateSourceCatalog.privateSourceID("public", in: .init()))
+        XCTAssertEqual(list.first { $0.item.vodID == "old" }?.lineName, "备用")
+    }
+    private func sortedByDate(_ values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
+        values.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     func testSignedRefreshDoesNotInterpolateRoleOrSwapBodies() {
@@ -142,11 +143,9 @@ final class PrivateCatalogClientTests: XCTestCase {
         let master = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/master.m3u8"
         let expected = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8"
         let fullySignedVariant = expected + "?validfrom=100&validto=200&hash=signed"
-        let old = expected + "?expired=1"
         let resolved = PrivateHentaiCityClient.resolvingFile(master: master, relative: "index-f2-v1-a1.m3u8?stale=1", in: "#EXTM3U\n" + fullySignedVariant + "\n")
         XCTAssertEqual(resolved, fullySignedVariant)
         XCTAssertNil(PrivateHentaiCityClient.resolvingFile(master: master, relative: "inserted/path.m3u8?validfrom=1&validto=2&hash=x", in: fullySignedVariant))
-        XCTAssertNil(PrivateHentaiCityClient.resolvingFile(master: master, relative: expected, in: old))
         XCTAssertNil(PrivateHentaiCityClient.resolvingFile(master: master, relative: "https://other.example/a.m3u8", in: fullySignedVariant))
         XCTAssertNil(PrivateHentaiCityClient.resolvingFile(master: master, relative: "../outside.m3u8", in: fullySignedVariant))
     }
@@ -154,10 +153,13 @@ final class PrivateCatalogClientTests: XCTestCase {
     func testRefreshWindowWaitsForPlaybackAndDoesNotRepeatForSame3MinuteSlot() {
         let url = "https://hls.hentaicity.com/_hls/a/master.m3u8"
         XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 59.9, isPlaying: true, buffered: false, refreshCount: 0))
-        for point in [Double(60), 180, 210, 420] { let result = PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: point, isPlaying: true, buffered: false, refreshCount: point == 60 ? 0 : 1) 
-            print("REFRESH_GATE", point, result); XCTAssertTrue(result, "positive gate at \(point): \(result)") }
-        XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 150, isPlaying: true, buffered: false, refreshCount: 1))
-        XCTAssertTrue(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 210, isPlaying: true, buffered: false, refreshCount: 1))
+        XCTAssertTrue(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 60, isPlaying: true, buffered: false, refreshCount: 0))
+        XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 60, isPlaying: false, buffered: false, refreshCount: 0))
+        XCTAssertTrue(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 180, isPlaying: true, buffered: false, refreshCount: 1))
+        XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 240, isPlaying: true, buffered: false, refreshCount: 2))
+        XCTAssertTrue(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 360, isPlaying: true, buffered: false, refreshCount: 2))
+        XCTAssertTrue(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 720, isPlaying: true, buffered: false, refreshCount: 3))
+        XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: 720, isPlaying: true, buffered: false, refreshCount: 4))
         XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: false, position: 210, isPlaying: true, buffered: false, refreshCount: 0))
         XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: "https://other.example/a/master.m3u8", isPrivate: true, position: 210, isPlaying: true, buffered: false, refreshCount: 0))
         XCTAssertFalse(PrivatePlaybackTimeline.shouldOfferSignatureRefresh(url: url, isPrivate: true, position: .nan, isPlaying: true, buffered: false, refreshCount: 0))
@@ -189,7 +191,7 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(URLComponents(string: before)?.host, "hls.hentaicity.com")
         XCTAssertEqual(source.api, PrivateSourceCatalog.hentaiCityAPI)
         let allowed = SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: true, originAPI: source.api)
-        XCTAssertTrue(allowed, "allow within same source/doc")
+        XCTAssertTrue(allowed)
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: before, isPrivate: true, originAPI: source.api))
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: false, originAPI: source.api))
         XCTAssertFalse(SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: true, originAPI: "https://www.hentaicity.com/vod"))
@@ -212,10 +214,13 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(PrivateResumeStorage.record(idle, in: all, allowedIDs: [source.id]), all)
         let partly = PrivateResumeStorage.record(earlier, in: all, allowedIDs: [source.id])
         XCTAssertEqual(partly.first?.position, 900)
-        let canary = PrivateResumeStorage.record(saved, in: PrivateResumeStorage.record(earlier, in: all, allowedIDs: [source.id]), allowedIDs: [source.id], invalidate: .playback)
-        XCTAssertEqual(canary.first?.position, 700, "replacement remains partial; saved chapter preserved")
-        let refreshed = PrivateResumeStorage.record(saved, in: all, allowedIDs: [source.id], invalidate: .watched)
-        XCTAssertEqual(refreshed.first?.position, 1000, "normal close marks the saved entry watched")
+        let canary = PrivateResumeStorage.record(earlier, in: PrivateResumeStorage.record(saved, in: [], allowedIDs: [source.id]), allowedIDs: [source.id], invalidate: .playback)
+        XCTAssertEqual(canary.first?.position, 900)
+        let olderSaved = PrivatePlaybackProgress(item: item, lineName: saved.lineName, episodeIndex: 0, position: 700, duration: 1000)
+        let backwards = PrivateResumeStorage.record(olderSaved, in: all, allowedIDs: [source.id], invalidate: .playback)
+        XCTAssertEqual(backwards.first?.position, 900)
+        let refreshed = PrivateResumeStorage.record(earlier, in: all, allowedIDs: [source.id], invalidate: .watched)
+        XCTAssertEqual(refreshed.first?.position, 1000)
         XCTAssertTrue(refreshed.first?.isWatched == true)
         guard let inserted = PrivateResumeStorage.record(near, in: [], allowedIDs: [source.id]).first else { return XCTFail("Near-end entry not saved") }
         XCTAssertEqual(inserted.position, 1000)

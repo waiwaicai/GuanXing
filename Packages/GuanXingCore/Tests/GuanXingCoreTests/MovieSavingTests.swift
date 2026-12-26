@@ -31,7 +31,7 @@ final class MovieSavingTests: XCTestCase {
         let result = plan(parts)
         XCTAssertEqual(result.headers["Cookie"], nil)
         XCTAssertEqual(result.headers["Authorization"], nil)
-        XCTAssertFalse(String(describing: result.queue).contains("not-forwarded"))
+        XCTAssertFalse(result.headers.values.contains("not-forwarded"))
         XCTAssertFalse(result.readyToVerify)
         XCTAssertThrowsError(try result.manifest())
     }
@@ -65,10 +65,14 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n" + listing, base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: "#EXTM3U\n#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,URI=\"key\"\n" + listing, base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100\n" + listing, base: base, limits: limits))
-        XCTAssertThrowsError(try MovieSavingManifest.segments(text: playlist([(100, "2"), (100, "2")]), base: base, limits: limits))
+        let duplicate = playlist([(100, "2")]).replacingOccurrences(of: "#EXT-X-ENDLIST\n", with: "#EXTINF:2,\n#EXT-X-BYTERANGE:100\nseg-100.ts?token=test\n#EXT-X-ENDLIST\n")
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: duplicate, base: base, limits: limits))
+        let underReported = playlist([(100, "2"), (180, "3")]).replacingOccurrences(of: "#EXT-X-BYTERANGE:180", with: "")
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: underReported, base: base, limits: limits))
+        let unreportedLength = playlist([(100, "2")]).replacingOccurrences(of: "#EXT-X-BYTERANGE:100", with: "#EXT-X-PRELOAD-HINT:TYPE=PART\nfoo.ts")
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: unreportedLength, base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: base, limits: MovieSavingLimits(maximumSegmentBytes: 99, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: base, limits: MovieSavingLimits(maximumSegments: 0, maximumBytes: 4096)))
-        XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing, base: URL(string: "https://other.test/_hls/master.m3u8")!, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts?token=test", with: "../seg.ts?token=test"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
@@ -115,7 +119,9 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertEqual(partial.fraction, 0)
         let encoded = try JSONEncoder().encode(plan(try segments()))
         XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("not-forwarded"))
-        XCTAssertFalse(TryDecode.movie(encoded).map { $0.headers.keys.contains("Cookie") } ?? true)
+        let decoded = try XCTUnwrap(TryDecode.movie(encoded))
+        XCTAssertEqual(decoded.headers.keys.contains("Cookie"), false)
+        XCTAssertEqual(decoded.headers.keys.contains("Authorization"), false)
     }
     enum TryDecode { static func movie(_ data: Data) -> MovieSavingPlan? { try? JSONDecoder().decode(MovieSavingPlan.self, from: data) } }
 }

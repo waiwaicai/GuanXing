@@ -35,13 +35,11 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Run core tests and capture full diagnostics
-        continue-on-error: true
-        shell: bash
+      - name: Run core tests
         run: |
-          set -o pipefail
+          mkdir -p build
           cd Packages/GuanXingCore
-          swift test --parallel 2>&1 | tee "$GITHUB_WORKSPACE/build/core-tests.log"
+          swift test 2>&1 | tee "$GITHUB_WORKSPACE/build/core-tests.log"
 
       - name: Verify adult option manifests and media
         continue-on-error: true
@@ -95,8 +93,8 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             2>&1 | tee build/build.log
 
-      - name: Package app after diagnostic tests
-        if: always() && hashFiles('build/derived/Build/Products/Release-iphoneos/*.app/Info.plist') != ''
+      - name: Package app after core tests
+        if: hashFiles('build/derived/Build/Products/Release-iphoneos/*.app/Info.plist') != ''
         run: |
           APP_PATH="$(find build/derived/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
           if [ -z "$APP_PATH" ]; then
@@ -110,10 +108,8 @@ jobs:
           ls -lh build/GuanXing-unsigned.ipa
 
       - name: Upload unsigned IPA
-        if: success() || failure()
         uses: actions/upload-artifact@v7
         with:
-          if-no-files-found: error
           name: GuanXing-unsigned-ipa
           path: build/GuanXing-unsigned.ipa
           retention-days: 30
@@ -122,7 +118,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: GuanXing-build-log
-          path: build/build.log
+          name: GuanXing-core-tests-log
+          path: build/core-tests.log
           retention-days: 7
           if-no-files-found: ignore

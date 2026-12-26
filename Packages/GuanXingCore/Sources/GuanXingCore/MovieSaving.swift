@@ -86,7 +86,7 @@ public enum MovieSavingManifest {
             }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
                 let value = String(line.dropFirst(17))
-                guard expectedBytes == nil, !value.isEmpty, value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes else { throw MovieSavingProblem.badRange }
+                guard expectedBytes == nil, !value.isEmpty, value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.badRange }
                 expectedBytes = size
                 continue
             }
@@ -102,7 +102,8 @@ public enum MovieSavingManifest {
             expectedBytes = nil
         }
         guard durationMilliseconds == nil, expectedBytes == nil, lines.last == "#EXT-X-ENDLIST", !output.isEmpty, output.allSatisfy({ ($0.expectedBytes ?? 0) > 0 }) else { throw MovieSavingProblem.partialTransfer }
-        guard !output.contains(where: { $0.expectedBytes == nil }) else { throw MovieSavingProblem.unsupportedEncryption }
+        guard output.count == lines.filter({ $0.hasPrefix("#EXTINF:") }).count else { throw MovieSavingProblem.invalidManifest }
+        guard !output.contains(where: { $0.expectedBytes == nil || $0.keyURI != nil || $0.initName != nil }) else { throw MovieSavingProblem.unsupportedEncryption }
         let total = output.reduce(UInt64(0)) { $0 + ($1.expectedBytes ?? 0) }
         guard total >= UInt64(output.count), total <= limits.maximumBytes, output.allSatisfy({ ($0.expectedBytes ?? 0) <= total }) else { throw MovieSavingProblem.badLength }
         return output
@@ -131,11 +132,24 @@ public struct MovieSavingPlan: Codable, Sendable {
     public let headers: [String: String]
     public let segments: [MovieSavingSegment]
     public var queue: [MovieSavingDownload]
-    public init(id: UUID, media: URL, segments: [MovieSavingSegment], originURL: URL, headers: [String: String], targetDirectory: URL) {
+    public init(id: UUID, media: URL, segments: [MovieSavingSegment], originURL: URL, headers: [String: String], targetDirectory: URL, retained: [MovieSavingDownload] = []) {
+        let saved = Dictionary(retained.map { ($0.sequence, $0) }, uniquingKeysWith: { _, latest in latest })
         self.targetDirectory = targetDirectory
-        self.id = id; self.media = media; self.segments = segments; self.originURL = originURL
+        self.id = id; self.media = media; self.originURL = originURL
+        self.segments = segments.enumerated().map { index, part in
+            guard index == part.sequence, let bytes = saved[part.sequence]?.expected, bytes > 0 else { return part }
+            return MovieSavingSegment(sequence: part.sequence, url: part.url, durationMilliseconds: part.durationMilliseconds, expectedBytes: bytes, initName: nil, keyURI: nil)
+        }
         self.headers = headers.filter { !["Cookie", "Authorization"].contains($0.key.lowercased()) }
-        self.queue = segments.map { MovieSavingDownload($0, id: id) }
+        // 用原来的部分文件 key 和偏移继续，不把它们换成同名的空文件重新开始。
+        self.queue = self.segments.enumerated().map { index, part in
+            var next = MovieSavingDownload(part, id: id)
+            guard index == part.sequence, let previous = saved[part.sequence], previous.localName == next.localName,
+                  previous.expected > 0, previous.expected <= next.expected, previous.bytes <= previous.expected,
+                  !previous.partialName.contains("/") && !previous.partialName.contains("\\") else { return next }
+            next.partialName = previous.partialName; next.expected = previous.expected; next.bytes = previous.bytes
+            return next
+        }
     }
     public var expected: UInt64 { segments.reduce(UInt64(0)) { $0 + ($1.expectedBytes ?? 0) } }
     public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {

@@ -78,11 +78,24 @@ public struct PrivateLibraryFiles: Sendable {
 
 public enum PrivateFileProtection {
     public static func write(_ data: Data, to url: URL) throws {
-        // 加密保护在数据落盘前设置；不以其作为不加密可写文件的替代。
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        // 先保护临时文件，再原子替换；不能要求 Foundation 替换一个加密只读的旧文件。
+        let temporary = url.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".pending")
+        guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: nil) else { throw PrivateLibraryError.missingDirectory }
         #if os(iOS) || os(tvOS) || os(watchOS)
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
         #endif
+        if FileManager.default.fileExists(atPath: url.path) {
+            guard FileManager.default.replaceItemAt(url, withItemAt: temporary) != nil else {
+                try? FileManager.default.removeItem(at: temporary)
+                throw PrivateLibraryError.missingDirectory
+            }
+        } else {
+            do { try FileManager.default.moveItem(at: temporary, to: url) }
+            catch {
+                try? FileManager.default.removeItem(at: temporary)
+                throw error
+            }
+        }
     }
 }
 
@@ -130,9 +143,14 @@ public enum PrivateResumeStorage {
     /// 播放错误或首帧未建立不重复写；倒回片头也不能覆盖已保存的章节位置。
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
-        if invalidate == .watched || value.isWatched { return value.isWatched && value.position >= value.duration - 10.0 }
-        if saved == nil { return true }
-        return value.position >= saved!.position - 2.0
+        if let saved {
+            guard value.item.sourceID == saved.item.sourceID, value.lineName == saved.lineName, value.episodeIndex == saved.episodeIndex else { return true }
+            if invalidate == .watched { return true }
+            if value.isWatched, invalidate != .playback { return true }
+            return value.position >= saved.position - 2.0
+        }
+        if invalidate == .watched { return true }
+        return invalidate != .playback || value.isWatched
     }
 }
 
@@ -185,12 +203,11 @@ public enum PrivatePlaybackTimeline {
     }
 
     public static func shouldOfferSignatureRefresh(url: String, isPrivate: Bool, position: Double, isPlaying: Bool, buffered: Bool, refreshCount: Int) -> Bool {
-        let safeCount = max(refreshCount, 0)
-        guard isPrivate, isPlaying, !buffered, position.isFinite, position >= 60,
-              let parsed = URL(string: url), parsed.scheme?.lowercased() == "https", parsed.host?.lowercased() == "hls.hentaicity.com",
-              parsed.path.lowercased().hasPrefix("/_hls/") else { return false }
-        return Int(position / 210) > safeCount
-
+        guard let parsed = URL(string: url), let scheme = parsed.scheme?.lowercased(), scheme == "https",
+              parsed.user == nil, parsed.host?.lowercased() == "hls.hentaicity.com", parsed.port == nil || parsed.port == 443,
+              parsed.path.hasPrefix("/_hls/"), parsed.path.lowercased().hasSuffix(".m3u8"), parsed.fragment == nil else { return false }
+        let slots = [60, 180, 360, 720]
+        return isPrivate && isPlaying && !buffered && position.isFinite && position >= 60 && refreshCount >= 0 && refreshCount < slots.count && position >= Double(slots[refreshCount])
     }
 }
 
