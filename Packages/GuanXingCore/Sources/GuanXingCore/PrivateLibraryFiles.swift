@@ -131,6 +131,7 @@ public enum PrivateResumeStorage {
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0 else { return values }
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
+        if invalidate == .watched, let existing, existing.isWatched { return values }
         let next = entry
         // Ordinary playback keeps its recorded position, including 990s. Only a real end or close uses the canonical endpoint.
         if invalidate == .watched || (invalidate == nil && entry.isWatched) { var finished = entry; finished.position = finished.duration; var result = values.filter { $0.id != finished.id }; result.insert(finished, at: 0); return Array(result.prefix(maximumCount)) }
@@ -150,7 +151,7 @@ public enum PrivateResumeStorage {
         if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
         if invalidate == nil, let saved, value.position == saved.position, value.duration == saved.duration, saved.lineName == value.lineName, saved.episodeIndex == value.episodeIndex { return true }
         if invalidate == .playback { return value.position >= value.duration - 10 }
-        if invalidate == .interrupted { return value.position < value.duration }
+        if invalidate == .interrupted { return saved == nil && value.position < value.duration }
         if let saved {
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
             if sameEpisode { return value.position >= saved.position - 2.0 }
