@@ -8,6 +8,7 @@ struct PrivateSectionsView: View {
     let snapshot: PrivateCatalogSnapshot
     @Environment(AppModel.self) private var app
     @State private var mode: WorkspaceMode = .discover
+    @State private var managementReady = false
     @State private var managerPane: PrivateManagerPane
     @State private var searchCompleted = false
     @State private var selectedSourceID: String
@@ -41,7 +42,10 @@ struct PrivateSectionsView: View {
     var body: some View {
         VStack(spacing: 0) {
             workspaceTabs
-            if mode == .manage { managerPane.content } else if selectedSource == nil { emptySources } else { content }
+            if mode == .manage, managementReady { managerPane.content }
+            else if mode == .manage { ProgressView("正在打开管理…").tint(GXTheme.gold).frame(maxWidth: .infinity, maxHeight: .infinity) }
+            else if selectedSource == nil { emptySources }
+            else { content }
         }
         .gxScreenBackground()
         .navigationTitle("隐私")
@@ -62,7 +66,11 @@ struct PrivateSectionsView: View {
             }
         }
         .onDisappear { searchTask?.cancel(); searchGeneration += 1 }
-        .task { managerPane.app = app; managerPane.library = PrivateInterfaceView.make(snapshot: snapshot, item: item) }
+        .task {
+            managerPane.app = app
+            if managerPane.library == nil { managerPane.library = PrivateInterfaceView.make(snapshot: snapshot, item: item) }
+            managementReady = true
+        }
     }
 
     private var availableIDs: [String] { Self.availableSources(snapshot).map(\.id) }
