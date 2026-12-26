@@ -129,14 +129,11 @@ public enum PrivateResumeStorage {
     public static func record(_ entry: PrivatePlaybackProgress, in values: [PrivatePlaybackProgress], allowedIDs: Set<String>, invalidate: SignedResumeInvalidation? = nil) -> [PrivatePlaybackProgress] {
         let existing = values.first { $0.id == entry.id }
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0 else { return values }
-        // 尝试重建播放器可能早于首帧或带着零时长；这不是一次有意义的续播快照。
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
         var next = entry
-        // A close on an already watched movie is a state transition, not a reason to wind back its endpoint.
-        if invalidate == .watched || (invalidate != .playback && invalidate != .interrupted && entry.isWatched) { next.position = next.duration }
-        if let existing, existing.position == next.position, existing.duration == next.duration,
-           existing.lineName == next.lineName, existing.episodeIndex == next.episodeIndex { return values }
+        if invalidate == .watched || entry.isWatched { next.position = next.duration }
+        if let existing, existing.position == next.position, existing.duration == next.duration, existing.lineName == next.lineName, existing.episodeIndex == next.episodeIndex { return values }
         var output = values.filter { $0.id != next.id }
         output.insert(next, at: 0)
         return Array(output.prefix(maximumCount))
@@ -146,15 +143,15 @@ public enum PrivateResumeStorage {
         values.filter { $0.item.sourceID != sourceID }
     }
 
-    /// 普通写入允许前进，绝不由回退覆盖已保存点；有来源归属的新条目可以分别保存。
+    /// 实际有意义的进度可推进；错误或重播加载不能抹掉已保存的片尾。
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
-        if invalidate == .watched { return (saved?.position ?? 0) >= value.duration - 10.0 || value.position >= value.duration - 10.0 }
-        if invalidate == .playback { return value.position >= value.duration - 10.0 && value.position >= (saved?.position ?? value.position) - 2.0 }
+        if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
+        if invalidate == .playback { return value.position >= value.duration - 10 }
         if invalidate == .interrupted { return value.position < value.duration }
         if let saved {
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
-            if sameEpisode { return value.position >= saved.position - 2.0 }
+            if sameEpisode { return saved.isWatched ? value.isWatched : value.position >= saved.position - 2.0 }
         }
         return true
     }

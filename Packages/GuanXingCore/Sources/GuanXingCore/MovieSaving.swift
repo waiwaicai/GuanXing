@@ -219,7 +219,8 @@ public struct MovieSavingPlan: Codable, Sendable {
     } }
     /// 累加已经写入的字节；拒绝空计数、重复完成以及会超过本段预期长度的数据。
     public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
-        guard bytes > 0, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 && $0.bytes < $0.expected }) else { return false }
+        guard bytes > 0, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 }) else { return false }
+        guard queue[index].bytes < queue[index].expected else { return false }
         let remaining = queue[index].expected - queue[index].bytes
         guard bytes <= remaining else { return false }
         queue[index].bytes += bytes

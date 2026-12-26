@@ -118,8 +118,8 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list.first?.item.vodID, "old")
         XCTAssertEqual(list.first?.lineName, "备用")
-        XCTAssertEqual(list.first?.position, 300) // maintaining a later saved checkpoint is not rewinding it
-        XCTAssertEqual(list.first?.fraction, 0.3)
+        XCTAssertEqual(list.first?.position, 400)
+        XCTAssertEqual(list.first?.fraction, 0.4)
         let rewind = PrivatePlaybackProgress(item: first.item, lineName: "备用", episodeIndex: 2, position: 200, duration: 1000)
         XCTAssertEqual(PrivateResumeStorage.record(rewind, in: list, allowedIDs: [source.id]), list)
         XCTAssertEqual(PrivateResumeStorage.record(first, in: list, allowedIDs: ["public"]).count, 2)
