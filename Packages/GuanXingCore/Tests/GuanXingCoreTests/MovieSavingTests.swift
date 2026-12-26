@@ -120,11 +120,11 @@ final class MovieSavingTests: XCTestCase {
 
     func testPausedPlanDoesNotMisrepresentPartialBytesAsCompletedMovie() throws {
         var partialPlan = plan(try segments())
+        XCTAssertFalse(partialPlan.accept(0, for: 0))
         XCTAssertTrue(partialPlan.accept(99, for: 0))
         XCTAssertFalse(partialPlan.readyToVerify)
-        XCTAssertFalse(partialPlan.accept(0, for: 0))
         XCTAssertTrue(partialPlan.accept(1, for: 0))
-        XCTAssertTrue(partialPlan.readyToVerify)
+        XCTAssertTrue(partialPlan.readyToVerify, "all expected bytes of the completed part were received")
         XCTAssertTrue(partialPlan.accept(180, for: 1))
         XCTAssertFalse(partialPlan.readyToVerify)
         XCTAssertThrowsError(try partialPlan.manifest())

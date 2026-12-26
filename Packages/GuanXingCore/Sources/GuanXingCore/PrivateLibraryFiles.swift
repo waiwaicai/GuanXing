@@ -148,11 +148,12 @@ public enum PrivateResumeStorage {
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
         if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
+        if invalidate == nil, let saved, value.position == saved.position, value.duration == saved.duration, saved.lineName == value.lineName, saved.episodeIndex == value.episodeIndex { return true }
         if invalidate == .playback { return value.position >= value.duration - 10 }
         if invalidate == .interrupted { return value.position < value.duration }
         if let saved {
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
-            if sameEpisode { return saved.isWatched ? value.isWatched : value.position >= saved.position - 2.0 }
+            if sameEpisode { return value.position >= saved.position - 2.0 }
         }
         return true
     }
