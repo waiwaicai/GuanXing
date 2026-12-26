@@ -15,6 +15,14 @@ enum PrivateEntry: Hashable {
 private enum PrivateDownloadState: Equatable { case loading, failed }
 
 struct PrivateInterfaceView: View {
+    static func make(snapshot: PrivateCatalogSnapshot, item: VodItem) -> PrivateInterfaceView {
+        var page = PrivateInterfaceView()
+        page.initialSnapshot = snapshot
+        page.initialItem = item
+        return page
+    }
+    fileprivate var initialSnapshot: PrivateCatalogSnapshot?
+    fileprivate var initialItem: VodItem?
     @Environment(\.dismiss) var dismiss
     @Environment(AppModel.self) var app
     @AppStorage("privateInterfaceEnabled") var enabled = false
@@ -87,7 +95,7 @@ struct PrivateInterfaceView: View {
 
     fileprivate var privateContent: some View {
         NavigationStack(path: $path) {
-                PrivateSectionsView(item: VodItem(sourceID: "", sourceName: "", vodID: "", name: "隐私"), snapshot: snapshot)
+                PrivateSectionsView(item: initialItem ?? VodItem(sourceID: "", sourceName: "", vodID: "", name: "隐私"), snapshot: initialSnapshot ?? snapshot)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }
@@ -97,7 +105,6 @@ struct PrivateInterfaceView: View {
                 .sheet(item: $pendingTransfer) { file in
                     ActivityShareSheet(activityURL: file.url) { pendingTransfer = nil }
                 }
-                .environment(self)
                 .navigationDestination(for: PrivateEntry.self) { destination in
                     switch destination {
                     case .detail(let item): PrivateDetailView(item: item, snapshot: snapshot)

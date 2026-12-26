@@ -1,3 +1,4 @@
+import Observation
 import GuanXingCore
 import SwiftUI
 
@@ -5,8 +6,10 @@ import SwiftUI
 struct PrivateSectionsView: View {
     let item: VodItem
     let snapshot: PrivateCatalogSnapshot
-    @State private var mode: WorkspaceMode = .manager
-    @State private var showManager = true
+    @Environment(AppModel.self) private var app
+    @State private var mode: WorkspaceMode = .discover
+    @State private var managerPane: PrivateManagerPane
+    @State private var searchCompleted = false
     @State private var selectedSourceID: String
     @State private var model = PrivateCatalogPageModel(sourceID: "")
     @State private var searchText = ""
@@ -21,6 +24,7 @@ struct PrivateSectionsView: View {
     init(item: VodItem, snapshot: PrivateCatalogSnapshot) {
         self.item = item
         self.snapshot = snapshot
+        _managerPane = State(initialValue: PrivateManagerPane(snapshot: snapshot, item: item))
         let available = Self.availableSources(snapshot)
         let requested = available.contains { $0.id == item.sourceID } ? item.sourceID : available.first?.id
         _selectedSourceID = State(initialValue: requested ?? "")
@@ -37,12 +41,11 @@ struct PrivateSectionsView: View {
     var body: some View {
         VStack(spacing: 0) {
             workspaceTabs
-            if selectedSource == nil { emptySources } else { content }
+            if mode == .manage { managerPane.content } else if selectedSource == nil { emptySources } else { content }
         }
         .gxScreenBackground()
         .navigationTitle("隐私")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if showManager, mode == .manager { mode = .discover } }
         .task { await refreshDiscovery() }
         .onChange(of: selectedSourceID) { _, _ in
             searchTask?.cancel()
@@ -58,7 +61,8 @@ struct PrivateSectionsView: View {
                 searchTask?.cancel()
             }
         }
-        .onDisappear { searchTask?.cancel() }
+        .onDisappear { searchTask?.cancel(); searchGeneration += 1 }
+        .task { managerPane.app = app; managerPane.library = PrivateInterfaceView.make(snapshot: snapshot, item: item) }
     }
 
     private var availableIDs: [String] { Self.availableSources(snapshot).map(\.id) }
@@ -99,7 +103,7 @@ struct PrivateSectionsView: View {
         case .discover: discover
         case .search: search
         case .sources: sources
-        case .manage: PrivateManagerPane()
+        case .manage: managerPane
         }
     }
 
@@ -141,7 +145,7 @@ struct PrivateSectionsView: View {
                             }.padding(.vertical, 5)
                         }.listRowInsets(EdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12))
                     }
-                }.listRowBackground(GXTheme.surface)
+                }
                 Section("\(selectedSource?.name ?? "") · 最新") {
                     ForEach(model.items) { entry in
                         NavigationLink(value: PrivateEntry.detail(entry)) {
@@ -153,7 +157,7 @@ struct PrivateSectionsView: View {
                     }
                     if let error = model.failure, model.items.isEmpty {
                         Text(error).font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
-                        Button("重新加载") { Task { await model.load(source: selectedSource, category: model.selectedCategory) } }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
+                        Button("重新加载") { Task { if let source = selectedSource { await model.load(source: source, category: model.selectedCategory) } } }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
                     } else if model.loading && model.items.isEmpty {
                         ProgressView().tint(GXTheme.gold).frame(maxWidth: .infinity).frame(minHeight: 42).listRowBackground(GXTheme.surface)
                     } else if model.items.isEmpty {
@@ -165,7 +169,7 @@ struct PrivateSectionsView: View {
                 }.listRowBackground(GXTheme.surface)
             }
             .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
-            .refreshable { await model.load(source: selectedSource, category: model.selectedCategory) }
+            .refreshable { if let source = selectedSource { await model.load(source: source, category: model.selectedCategory) } }
         }
     }
 
@@ -211,8 +215,6 @@ struct PrivateSectionsView: View {
         }
         .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
     }
-
-    @State private var searchCompleted = false
 
     private var canSearch: Bool {
         selectedSource != nil && !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !searching
@@ -278,7 +280,15 @@ struct PrivateSectionsView: View {
     }
 }
 
-private struct PrivateManagerPane: View {
-    @Environment(PrivateInterfaceView.self) private var library
-    var body: some View { library.managerContent }
+@MainActor @Observable
+final class PrivateManagerPane {
+    let snapshot: PrivateCatalogSnapshot
+    let item: VodItem
+    weak var app: AppModel?
+    var library: PrivateInterfaceView?
+    init(snapshot: PrivateCatalogSnapshot, item: VodItem) { self.snapshot = snapshot; self.item = item }
+    @ViewBuilder var content: some View {
+        if let app, let library { library.environment(app).environment(AppRouter()) }
+        else { Text("请输入隐私订阅后，再管理此空间。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
+    }
 }
