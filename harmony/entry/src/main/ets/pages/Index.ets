@@ -44,6 +44,22 @@ struct Index {
 
   private readPreference(key: string, fallback: string): string {
     try {
+      const countValue = this.store?.getSync(key + '#count', '');
+      if (typeof countValue === 'string' && countValue.length > 0) {
+        const count = Number(countValue);
+        if (count > 0 && Math.floor(count) === count && count <= 4096) {
+          let value = '';
+          const missing = '__GUANXING_MISSING_CHUNK__';
+          for (let index = 0; index < count; index++) {
+            const chunk = this.store?.getSync(key + '#' + index.toString(), missing);
+            if (typeof chunk !== 'string' || chunk === missing) {
+              return fallback;
+            }
+            value += chunk;
+          }
+          return value;
+        }
+      }
       return (this.store?.getSync(key, fallback) ?? fallback) as string;
     } catch (error) {
       return fallback;
@@ -52,7 +68,12 @@ struct Index {
 
   private savePreference(key: string, value: string): void {
     try {
-      this.store?.putSync(key, value);
+      const chunkSize = 2048;
+      const count = Math.max(1, Math.ceil(value.length / chunkSize));
+      for (let index = 0; index < count; index++) {
+        this.store?.putSync(key + '#' + index.toString(), value.substring(index * chunkSize, (index + 1) * chunkSize));
+      }
+      this.store?.putSync(key + '#count', count.toString());
       this.store?.flush();
     } catch (error) {
       this.status = '本机配置保存失败，请检查存储空间';
