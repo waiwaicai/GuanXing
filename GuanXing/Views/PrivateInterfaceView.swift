@@ -87,24 +87,17 @@ struct PrivateInterfaceView: View {
 
     fileprivate var privateContent: some View {
         NavigationStack(path: $path) {
-                VStack(spacing: 8) {
-                    controlStrip
-                    if let message {
-                        Text(message).font(.caption2).foregroundStyle(GXTheme.secondaryText)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+                PrivateSectionsView(item: VodItem(sourceID: "", sourceName: "", vodID: "", name: "隐私"), snapshot: snapshot)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 40, height: 40) }
+                            .accessibilityLabel("关闭隐私界面")
                     }
-                    List {
-                        resumeSection
-                        adultSourcesSection
-                        catalogSection
-                        repositoriesSection
-                    }
-                    .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
                 }
-                .padding(.top, 5)
                 .sheet(item: $pendingTransfer) { file in
                     ActivityShareSheet(activityURL: file.url) { pendingTransfer = nil }
                 }
+                .environment(self)
                 .navigationDestination(for: PrivateEntry.self) { destination in
                     switch destination {
                     case .detail(let item): PrivateDetailView(item: item, snapshot: snapshot)
@@ -129,6 +122,18 @@ struct PrivateInterfaceView: View {
                     if let activeURL = activeURL { PrivateWebView(urlString: activeURL) }
                 }
         }
+    }
+
+    @ViewBuilder fileprivate var managerContent: some View {
+        VStack(spacing: 8) {
+            controlStrip
+            if let message {
+                Text(message).font(.caption2).foregroundStyle(GXTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+            }
+            List { resumeSection; adultSourcesSection; catalogSection; repositoriesSection }
+                .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
+        }.padding(.top, 5)
     }
 
     fileprivate func store() -> PrivateCatalogStore { PrivateCatalogStore(files: app.privateLibraryFiles) }
@@ -163,7 +168,7 @@ struct PrivateInterfaceView: View {
     fileprivate var controlStrip: some View {
         VStack(spacing: 9) {
             HStack {
-                Text("隐私").font(.headline).foregroundStyle(.white)
+                Text("私人片库").font(.headline).foregroundStyle(.white)
                 if !snapshot.repositoryURLs.isEmpty {
                     Button { refresh() } label: { Image(systemName: "arrow.clockwise") }.disabled(loading)
                 }
