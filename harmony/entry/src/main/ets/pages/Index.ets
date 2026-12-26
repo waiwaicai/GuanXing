@@ -305,8 +305,17 @@ struct Index {
       }
       if (this.sites.length > 0) {
         let loaded = false;
-        const candidates = this.sites.slice(0, 6);
-        for (const site of candidates) {
+        const candidates: SourceSite[] = [];
+        const previousSite = this.sites.find((site: SourceSite) => site.api === previousApi);
+        if (previousSite) {
+          candidates.push(previousSite);
+        }
+        for (const site of this.sites) {
+          if (!candidates.some((item: SourceSite) => item.api === site.api)) {
+            candidates.push(site);
+          }
+        }
+        for (const site of candidates.slice(0, 6)) {
           this.currentApi = site.api;
           if (await this.loadHome('', '', true)) {
             loaded = true;

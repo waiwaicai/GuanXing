@@ -102,3 +102,38 @@ test('keeps favorite identities separate across sources', () => {
   assert.notEqual(SourceParser.videoIdentity(first), SourceParser.videoIdentity(second));
   assert.equal(SourceParser.videoIdentity(first), SourceParser.videoIdentity(SourceParser.videoOf({ id: '1' }, 'https://one.example/api.php')));
 });
+
+test('recovers malformed JSON strings and keeps browse-only CMS sources', () => {
+  const parsed = SourceParser.parseRepository('{\n' +
+    '"sites":[{"name":"browse","api":"https://example.com/api.php/provide/vod","searchable":0},],\n' +
+    '"intro":"first line\nsecond line"\n}', 'https://example.com/config.json');
+  assert.deepEqual(parsed.sites, [{ name: 'browse', api: 'https://example.com/api.php/provide/vod' }]);
+});
+
+test('does not scrape broken JSON objects as text sources or live channels', () => {
+  const text = '{ "sites": [ broken #EXTM3U\nCCTV,https://example.com/live.m3u8';
+  const parsed = SourceParser.parseRepository(text, 'https://example.com/config.json');
+  assert.deepEqual(parsed.sites, []);
+  assert.deepEqual(parsed.repositories, []);
+  assert.deepEqual(parsed.lives, []);
+  assert.deepEqual(SourceParser.parseLive(text), []);
+});
+
+test('decodes unpadded URL-safe Base64 catalogs', () => {
+  const raw = JSON.stringify({ sites: [{ name: 'urlsafe', api: 'https://example.com/api.php/provide/vod' }] });
+  const encoded = Buffer.from(raw).toString('base64url');
+  assert.equal(encoded.includes('='), false);
+  assert.equal(SourceParser.parseRepository(encoded, 'https://example.com/config.txt').sites[0].name, 'urlsafe');
+});
+
+test('parses api_site collections and removes duplicate endpoints', () => {
+  const parsed = SourceParser.parseRepository(JSON.stringify({
+    api_site: [
+      { name: 'first', api: 'https://example.com/api.php/provide/vod' },
+      { name: 'duplicate', api: 'https://example.com/api.php/provide/vod' },
+      { name: 'script', api: 'csp_Unsupported' }
+    ]
+  }), 'https://example.com/catalog.json');
+  assert.deepEqual(parsed.sites, [{ name: 'first', api: 'https://example.com/api.php/provide/vod' }]);
+  assert.deepEqual(parsed.repositories, []);
+});

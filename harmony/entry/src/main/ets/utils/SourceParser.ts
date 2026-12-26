@@ -103,9 +103,12 @@ export class SourceParser {
   }
 
   private static decodeBase64(value: string): string {
-    const compact = value.replace(/\s/g, '');
-    if (compact.length < 16 || compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
+    let compact = value.replace(/\s/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    if (compact.length < 16 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact) || compact.length % 4 === 1) {
       return value;
+    }
+    while (compact.length % 4 !== 0) {
+      compact += '=';
     }
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     const bytes: number[] = [];
@@ -147,13 +150,35 @@ export class SourceParser {
     while (index < text.length) {
       const character = text[index];
       if (inString) {
-        output += character;
         if (escaped) {
           escaped = false;
+          if (character === '\n') {
+            output += 'n';
+          } else if (character === '\r') {
+            output += 'r';
+          } else if (character === '\t') {
+            output += 't';
+          } else if (character < ' ') {
+            output += 'u' + character.charCodeAt(0).toString(16).padStart(4, '0');
+          } else {
+            output += character;
+          }
         } else if (character === '\\') {
           escaped = true;
+          output += character;
         } else if (character === '"') {
           inString = false;
+          output += character;
+        } else if (character === '\n') {
+          output += '\\n';
+        } else if (character === '\r') {
+          output += '\\r';
+        } else if (character === '\t') {
+          output += '\\t';
+        } else if (character < ' ') {
+          output += '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0');
+        } else {
+          output += character;
         }
         index++;
         continue;
@@ -213,10 +238,14 @@ export class SourceParser {
 
   private static addSite(result: ParsedRepository, value: Object, origin: string, direct: boolean = false): void {
     const map = this.recordOf(value);
-    if (!map || map['enabled'] === false || this.stringOf(map, 'searchable') === '0') {
+    if (!map || map['enabled'] === false) {
       return;
     }
     const rawApi = this.stringOf(map, 'baseUrl') || this.stringOf(map, 'api') || (direct ? this.stringOf(map, 'url') : '');
+    if (rawApi.length === 0 || (!this.isHttpUrl(rawApi) && !rawApi.startsWith('?') &&
+      !rawApi.includes('/') && !rawApi.includes('.'))) {
+      return;
+    }
     const api = this.resolveUrl(origin, rawApi);
     if (!this.isHttpUrl(api)) {
       return;
@@ -268,6 +297,15 @@ export class SourceParser {
     if (Array.isArray(sources)) {
       for (const value of sources as Object[]) {
         this.addSite(result, value, origin, true);
+      }
+    }
+    const apiSiteKeys: string[] = ['api_site', 'apiSite'];
+    for (const key of apiSiteKeys) {
+      const apiSites = root[key];
+      if (Array.isArray(apiSites)) {
+        for (const value of apiSites as Object[]) {
+          this.addSite(result, value, origin);
+        }
       }
     }
     const repositoryKeys: string[] = ['urls', 'repos', 'repositories'];
@@ -323,6 +361,9 @@ export class SourceParser {
           this.parseObject(result, root, origin);
         }
       }
+      return result;
+    }
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       return result;
     }
     if (/<(?:html|input)\b/i.test(trimmed)) {
@@ -465,6 +506,9 @@ export class SourceParser {
     const parsed = this.parseJson(trimmed);
     if (parsed) {
       this.parseLiveJson(parsed, channels);
+      return channels;
+    }
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       return channels;
     }
     for (const rawLine of trimmed.split(/\r?\n/)) {
