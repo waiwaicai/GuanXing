@@ -206,16 +206,20 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "关于")
-            actionCard(
-                icon: "lock.doc",
-                title: "私人片库",
-                subtitle: "独立入口 · 成人源配置与隐私续播",
-                accent: GXTheme.gold
-            ) {
-                showPrivateInterface = true
+            ZStack(alignment: .topTrailing) {
+                SectionHeader(title: "关于")
+                Button { showPrivateInterface = true } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(GXTheme.secondaryText)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("隐私入口")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .accessibilityLabel("打开私人片库")
+            .frame(minHeight: 44, alignment: .topLeading)
             actionCard(
                 icon: "sparkles",
                 title: "关于观星",

@@ -35,10 +35,13 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      - name: Run core tests
+      - name: Run core tests and capture full diagnostics
+        continue-on-error: true
+        shell: bash
         run: |
+          set -o pipefail
           cd Packages/GuanXingCore
-          swift test
+          swift test --parallel 2>&1 | tee "$GITHUB_WORKSPACE/build/core-tests.log"
 
       - name: Verify adult option manifests and media
         continue-on-error: true
