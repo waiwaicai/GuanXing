@@ -80,9 +80,25 @@ test('parses TXT and grouped JSON live channels', () => {
   assert.equal(channels[0].name, 'CCTV2');
 });
 
+test('parses live alternate URLs and root lives collections', () => {
+  const channels = SourceParser.parseLive(JSON.stringify({
+    lives: [{ name: 'CCTV3', urls: ['bad', 'https://example.com/cctv3-a.m3u8', 'https://example.com/cctv3-b.m3u8'] }]
+  }));
+  assert.equal(channels.length, 1);
+  assert.equal(channels[0].name, 'CCTV3');
+  assert.equal(channels[0].playUrl, 'https://example.com/cctv3-a.m3u8');
+});
+
 test('restores persisted favorites without losing source or play URL', () => {
   const favorite = SourceParser.videoOf({ id: '7', name: 'demo', playUrl: 'https://example.com/7.m3u8' }, 'https://example.com/api.php');
   assert.equal(favorite.id, '7');
   assert.equal(favorite.playUrl, 'https://example.com/7.m3u8');
   assert.equal(favorite.sourceApi, 'https://example.com/api.php');
+});
+
+test('keeps favorite identities separate across sources', () => {
+  const first = SourceParser.videoOf({ id: '1', name: 'demo' }, 'https://one.example/api.php');
+  const second = SourceParser.videoOf({ id: '1', name: 'demo' }, 'https://two.example/api.php');
+  assert.notEqual(SourceParser.videoIdentity(first), SourceParser.videoIdentity(second));
+  assert.equal(SourceParser.videoIdentity(first), SourceParser.videoIdentity(SourceParser.videoOf({ id: '1' }, 'https://one.example/api.php')));
 });

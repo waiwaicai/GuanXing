@@ -371,6 +371,10 @@ export class SourceParser {
     };
   }
 
+  static videoIdentity(video: VideoItem): string {
+    return (video.sourceApi || '') + '::' + video.id;
+  }
+
   static parseEpisodes(raw: string): EpisodeItem[] {
     const result: EpisodeItem[] = [];
     const firstSource = raw.split('$$$')[0];
@@ -401,7 +405,16 @@ export class SourceParser {
     if (!map) {
       return;
     }
-    const rawUrl = this.stringOf(map, 'url') || this.stringOf(map, 'playUrl');
+    let rawUrl = this.stringOf(map, 'url') || this.stringOf(map, 'playUrl');
+    const alternateUrls = map['urls'];
+    if (rawUrl.length === 0 && Array.isArray(alternateUrls)) {
+      for (const value of alternateUrls as Object[]) {
+        if (typeof value === 'string' && this.isHttpUrl(value)) {
+          rawUrl = value;
+          break;
+        }
+      }
+    }
     if (this.isHttpUrl(rawUrl)) {
       const id = this.stringOf(map, 'id') || rawUrl;
       if (!channels.some((channel: VideoItem) => channel.id === id)) {
@@ -416,7 +429,7 @@ export class SourceParser {
       }
       return;
     }
-    const nestedKeys: string[] = ['list', 'channels', 'groups', 'data'];
+    const nestedKeys: string[] = ['list', 'channels', 'groups', 'data', 'lives', 'sources', 'items'];
     for (const key of nestedKeys) {
       const nested = map[key];
       if (nested !== undefined) {

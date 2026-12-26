@@ -29,12 +29,15 @@ struct Index {
   @State private selected: VideoItem = { id: '', name: '', pic: '', remarks: '', playUrl: '', sourceApi: '' };
   @State private episodes: EpisodeItem[] = [];
   @State private playUrl: string = '';
+  @State private detailError: string = '';
+  @State private playError: string = '';
   private store?: preferences.Preferences;
   private selectionVersion: number = 0;
   private homeVersion: number = 0;
   private liveVersion: number = 0;
   private refreshInProgress: boolean = false;
   private refreshQueued: boolean = false;
+  private lastAutoRefreshAt: number = 0;
 
   private readPreference(key: string, fallback: string): string {
     try {
@@ -110,17 +113,49 @@ struct Index {
       const savedApi = this.readPreference('currentApi', '');
       if (this.sites.some((site: SourceSite) => site.api === savedApi)) {
         this.currentApi = savedApi;
+        for (const favorite of this.favorites) {
+          if (favorite.sourceApi.length === 0) {
+            favorite.sourceApi = savedApi;
+          }
+        }
       }
     } catch (error) {
       this.sites = [];
     }
-    this.refreshRepositories();
-    if (this.sites.length > 0 && this.currentApi.length > 0) {
-      this.loadHome();
-    }
+    this.autoRefresh();
     if (savedLives.length > 0) {
       this.restoreLiveChannels(savedLives);
     }
+  }
+
+  private autoRefresh(): void {
+    const now = Date.now();
+    if (now - this.lastAutoRefreshAt < 30 * 60 * 1000) {
+      return;
+    }
+    this.lastAutoRefreshAt = now;
+    this.refreshRepositories();
+  }
+
+  onPageShow(): void {
+    this.autoRefresh();
+  }
+
+  onBackPress(): boolean {
+    if (this.showDetail) {
+      this.closeDetail();
+      return true;
+    }
+    return false;
+  }
+
+  private closeDetail(): void {
+    this.selectionVersion++;
+    this.showDetail = false;
+    this.playUrl = '';
+    this.episodes = [];
+    this.detailError = '';
+    this.playError = '';
   }
 
   private async restoreLiveChannels(savedLives: string): Promise<void> {
@@ -185,6 +220,7 @@ struct Index {
       return;
     }
     this.refreshInProgress = true;
+    this.lastAutoRefreshAt = Date.now();
     this.homeVersion++;
     this.loading = true;
     this.status = '正在自动更新仓库与影视源';
@@ -338,6 +374,8 @@ struct Index {
     this.selected = item;
     this.showDetail = true;
     this.playUrl = '';
+    this.detailError = '';
+    this.playError = '';
     this.episodes = this.parseEpisodes(item.playUrl);
     const detailApi = item.sourceApi || this.currentApi;
     if (this.episodes.length === 0 && this.tab !== 1 && detailApi.length > 0) {
@@ -354,11 +392,14 @@ struct Index {
       } catch (error) {
         if (selectionVersion === this.selectionVersion) {
           this.status = '详情读取失败，请稍后重试';
+          this.detailError = '详情读取失败，请稍后重试或切换其他线路';
         }
       }
     }
     if (this.episodes.length > 0) {
       this.playUrl = this.episodes[0].url;
+    } else if (this.detailError.length === 0) {
+      this.detailError = this.tab === 1 ? '直播地址暂不可用' : '未找到可播放剧集，请返回切换其他线路';
     }
   }
 
@@ -367,7 +408,8 @@ struct Index {
   }
 
   private toggleFavorite(): void {
-    const index = this.favorites.findIndex((item: VideoItem) => item.id === this.selected.id);
+    const selectedKey = SourceParser.videoIdentity(this.selected);
+    const index = this.favorites.findIndex((item: VideoItem) => SourceParser.videoIdentity(item) === selectedKey);
     if (index >= 0) {
       this.favorites.splice(index, 1);
     } else {
@@ -375,6 +417,11 @@ struct Index {
     }
     this.favorites = this.favorites.slice();
     this.saveFavorites();
+  }
+
+  private isFavoriteSelected(): boolean {
+    const selectedKey = SourceParser.videoIdentity(this.selected);
+    return this.favorites.some((item: VideoItem) => SourceParser.videoIdentity(item) === selectedKey);
   }
 
   private addRepository(): void {
@@ -425,7 +472,7 @@ struct Index {
       .backgroundColor('#171C26')
       .borderRadius(14)
       .onClick(() => this.selectVideo(item));
-    }, (item: VideoItem) => item.id + item.name);
+    }, (item: VideoItem) => SourceParser.videoIdentity(item) + item.name);
   }
 
   @Builder
@@ -573,20 +620,28 @@ struct Index {
         Column({ space: 12 }) {
           Row() {
             Button('‹ 返回').type(ButtonType.Normal).backgroundColor(Color.Transparent).fontColor(Color.White)
-              .onClick(() => {
-                this.selectionVersion++;
-                this.showDetail = false;
-                this.playUrl = '';
-              });
+              .onClick(() => this.closeDetail());
             Blank();
-            Button('收藏 / 取消').type(ButtonType.Normal).backgroundColor('#202633').onClick(() => this.toggleFavorite());
+            Button(this.isFavoriteSelected() ? '取消收藏' : '收藏').type(ButtonType.Normal)
+              .backgroundColor(this.isFavoriteSelected() ? '#48252B' : '#202633').onClick(() => this.toggleFavorite());
           }.width('100%');
           if (this.playUrl.length > 0) {
             Video({ src: this.playUrl })
               .width('100%')
               .height(230)
               .autoPlay(true)
-              .controls(true);
+              .controls(true)
+              .onError(() => {
+                this.playError = '视频无法播放，请尝试切换其他线路或剧集';
+              });
+            if (this.playError.length > 0) {
+              Text(this.playError).fontSize(13).fontColor('#F0A8A8');
+            }
+          } else if (this.detailError.length > 0) {
+            Column({ space: 8 }) {
+              Text('播放失败').fontSize(18).fontWeight(FontWeight.Medium).fontColor(Color.White);
+              Text(this.detailError).fontColor('#8D95A8').textAlign(TextAlign.Center);
+            }.height(230).justifyContent(FlexAlign.Center);
           } else {
             Column() {
               LoadingProgress().width(42).color('#635BFF');
@@ -603,8 +658,11 @@ struct Index {
                   .type(ButtonType.Normal)
                   .width('100%')
                   .backgroundColor(this.playUrl === episode.url ? '#635BFF' : '#202633')
-                  .onClick(() => this.playUrl = episode.url);
-              }, (episode: EpisodeItem) => episode.url);
+                  .onClick(() => {
+                    this.playUrl = episode.url;
+                    this.playError = '';
+                  });
+              }, (episode: EpisodeItem) => episode.name + '|' + episode.url);
             }.width('100%');
           }.layoutWeight(1);
         }
