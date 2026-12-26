@@ -111,7 +111,7 @@ struct PrivateSectionsView: View {
         case .discover: discover
         case .search: search
         case .sources: sources
-        case .manage: managerPane
+        case .manage: managerPane.content
         }
     }
 
