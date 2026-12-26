@@ -69,7 +69,7 @@ public enum MovieSavingManifest {
         guard let parsedBase = MovieSavingVideoURL(base.absoluteString), let originHost = parsedBase.url.host else { throw MovieSavingProblem.invalidName }
         guard text.hasPrefix("#EXTM3U"), text.contains("#EXT-X-ENDLIST") else { throw MovieSavingProblem.partialTransfer }
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard !lines.contains(where: { $0.hasPrefix("#EXT-X-KEY:") && !$0.contains("METHOD=NONE") }),
+        guard !lines.contains(where: { $0.hasPrefix("#EXT-X-KEY:") && !$0.hasPrefix("#EXT-X-KEY:METHOD=NONE") }),
               !lines.contains(where: { $0.hasPrefix("#EXT-X-SESSION-KEY:") || $0.hasPrefix("#EXT-X-MAP:") || $0.hasPrefix("#EXT-X-STREAM-INF:") || $0.hasPrefix("#EXT-X-PREFETCH:") || $0.hasPrefix("#EXT-X-PART:") }) else { throw MovieSavingProblem.unsupportedEncryption }
         guard !lines.contains(where: { $0.hasPrefix("#EXT-X-I-FRAMES-ONLY") }), !text.lowercased().contains("skd://") else { throw MovieSavingProblem.unsupportedEncryption }
         var durationMilliseconds: Int?
@@ -77,6 +77,11 @@ public enum MovieSavingManifest {
         var output: [MovieSavingSegment] = []
         for line in lines {
             if line.isEmpty { continue }
+            guard !line.isEmpty else { continue }
+            let allowed = ["#EXTM3U", "#EXT-X-VERSION:", "#EXT-X-PLAYLIST-TYPE:", "#EXT-X-ENDLIST", "#EXTINF:", "#EXT-X-BYTERANGE:"]
+            if line.hasPrefix("#") {
+                guard allowed.contains(where: { line.hasPrefix($0) }) else { throw MovieSavingProblem.invalidManifest }
+            }
             if line.hasPrefix("#EXTINF:") {
                 guard durationMilliseconds == nil, let value = Double(line.dropFirst(8).split(separator: ",").first ?? ""),
                       value.isFinite, value >= 0, value <= 3600, value * 1000 <= Double(Int.max) else { throw MovieSavingProblem.invalidManifest }
@@ -90,12 +95,15 @@ public enum MovieSavingManifest {
                 expectedBytes = size
                 continue
             }
-            if line.hasPrefix("#") { continue }
+            if line.hasPrefix("#") {
+                if line == "#EXT-X-ENDLIST" { break }
+                continue
+            }
             guard let milliseconds = durationMilliseconds, let segmentLengthBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
             guard let next = MovieSavingVideoURL(line, relativeTo: base), let url = Optional(next.url),
                   !next.original.contains("\\"), (next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//"))),
                   url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == base.query,
-                  url.path.lowercased().hasSuffix(".ts"), url.path != base.path else { throw MovieSavingProblem.unsupportedEncryption }
+                  url.path.lowercased().hasSuffix(".ts"), url.path != base.path, url.user == nil, url.port == nil || url.port == 443 else { throw MovieSavingProblem.unsupportedEncryption }
             if output.last?.url == url { throw MovieSavingProblem.invalidManifest }
             output.append(.init(sequence: output.count, url: url, durationMilliseconds: milliseconds, expectedBytes: segmentLengthBytes, initName: nil, keyURI: nil))
             durationMilliseconds = nil
@@ -169,16 +177,21 @@ public struct MovieSavingPlan: Codable, Sendable {
     }
     /// Reset only raw byte counts after repairing a file; manifest metadata stays intact.
     public mutating func recount(bytes: UInt64, for sequence: Int, expected: UInt64) -> Bool {
-        guard expected > 0, bytes <= expected, let index = queue.firstIndex(where: { $0.sequence == sequence }) else { return false }
+        guard expected > 0, bytes <= expected, let index = queue.firstIndex(where: { $0.sequence == sequence && $0.localName == (segments.first(where: { $0.sequence == sequence })?.localName ?? "") }) else { return false }
         queue[index].expected = expected
         queue[index].bytes = bytes
         return true
     }
-    public var readyToVerify: Bool { queue.allSatisfy { $0.bytes == $0.expected } }
+    public var readyToVerify: Bool { !segments.isEmpty && queue.count == segments.count && segments.allSatisfy { part in
+        queue.contains { $0.sequence == part.sequence && $0.localName == part.localName && $0.expected == (part.expectedBytes ?? 0) && $0.expected > 0 && $0.bytes == $0.expected }
+    } }
     public func manifest() throws -> String {
-        guard readyToVerify, !segments.isEmpty, segments.allSatisfy({ $0.sequence >= 0 && $0.durationMilliseconds >= 0 && !$0.localName.contains("/") && ($0.expectedBytes ?? 0) > 0 && $0.keyURI == nil && $0.initName == nil }) else { throw MovieSavingProblem.partialTransfer }
+        guard readyToVerify, segments.allSatisfy({ $0.sequence >= 0 && $0.durationMilliseconds >= 0 && !$0.localName.contains("/") && ($0.expectedBytes ?? 0) > 0 && $0.keyURI == nil && $0.initName == nil }) else { throw MovieSavingProblem.partialTransfer }
         var lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-PLAYLIST-TYPE:VOD"]
-        for entry in segments { lines.append(String(format: "#EXTINF:%.3f,", entry.seconds)); lines.append(entry.localName) }
+        for entry in queue.map({ $0.sequence }).sorted() {
+            guard let part = segments.first(where: { $0.sequence == entry }) else { throw MovieSavingProblem.partialTransfer }
+            lines.append(String(format: "#EXTINF:%.3f,", part.seconds)); lines.append(part.localName)
+        }
         lines.append("#EXT-X-ENDLIST")
         return lines.joined(separator: "\n") + "\n"
     }

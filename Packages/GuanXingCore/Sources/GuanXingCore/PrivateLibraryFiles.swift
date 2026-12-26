@@ -127,11 +127,13 @@ public enum PrivateResumeStorage {
 
     /// 仅在 ID 确实属于隐私库，且位置已过片头、时长为有效有限值时保存。
     public static func record(_ entry: PrivatePlaybackProgress, in values: [PrivatePlaybackProgress], allowedIDs: Set<String>, invalidate: SignedResumeInvalidation? = nil) -> [PrivatePlaybackProgress] {
+        let existing = values.first { $0.id == entry.id }
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0,
-              shouldPersist(entry, at: values.first { $0.id == entry.id }, invalidate: invalidate) else { return values }
+              shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
         var entry = entry
+        // 旧会话的已看状态不等于这轮重播实际播放到了结尾。
         let isRefreshedState = invalidate != .playback && invalidate != .interrupted
-        if invalidate == .watched || (isRefreshedState && entry.isWatched) { entry.position = entry.duration }
+        if invalidate == .watched || (isRefreshedState && (entry.isWatched || existing?.isWatched == true)) { entry.position = entry.duration }
         var output = values.filter { $0.id != entry.id }
         output.insert(entry, at: 0)
         return output
@@ -147,6 +149,7 @@ public enum PrivateResumeStorage {
         if let saved {
             guard value.item.sourceID == saved.item.sourceID, value.lineName == saved.lineName, value.episodeIndex == saved.episodeIndex else { return true }
             if invalidate == .watched { return true }
+            if saved.isWatched && invalidate != .interrupted { return value.isWatched && value.position >= value.duration - 10.0 }
             if invalidate == .playback || invalidate == .interrupted { return value.position >= saved.position - 2.0 }
             return value.isWatched && value.position >= value.duration - 10.0
         }
@@ -175,9 +178,19 @@ public enum SignedResumeScope {
         guard let signGroup = oldPath.range(of: #"/flv/[0-9]+/[0-9]+/"#, options: .regularExpression) else { return false }
         let directory = String(oldPath[..<signGroup.upperBound])
         guard oldPath.lowercased().hasSuffix(".m3u8"), freshPath.lowercased().hasSuffix(".m3u8"),
-              freshPath.hasPrefix(directory), oldPath.lowercased().components(separatedBy: ".m3u8").count == 2 else { return false }
-        guard let before = URLComponents(string: previous)?.query, let after = URLComponents(string: current)?.query,
-              before != after, after.contains("hash="), after.contains("validfrom=") else { return false }
+              freshPath.hasPrefix(directory), oldPath == freshPath, oldPath.lowercased().components(separatedBy: ".m3u8").count == 2,
+              old.user == nil, new.user == nil, [old, new].allSatisfy({ $0.port == nil || $0.port == 443 }) else { return false }
+        guard let before = URLComponents(string: previous), let after = URLComponents(string: current), before.fragment == nil, after.fragment == nil else { return false }
+        let oldItems = before.queryItems ?? []
+        let newItems = after.queryItems ?? []
+        guard oldItems.allSatisfy({ ["hash", "validfrom"].contains($0.name) }),
+              newItems.allSatisfy({ ["hash", "validfrom"].contains($0.name) }),
+              let oldFrom = oldItems.first(where: { $0.name == "validfrom" })?.value,
+              let newFrom = newItems.first(where: { $0.name == "validfrom" })?.value,
+              let oldHash = oldItems.first(where: { $0.name == "hash" })?.value,
+              let newHash = newItems.first(where: { $0.name == "hash" })?.value,
+              let oldTime = Int(oldFrom), let newTime = Int(newFrom), oldTime > 0, newTime > oldTime,
+              !oldHash.isEmpty, !newHash.isEmpty, oldHash != newHash else { return false }
         return true
     }
 }
