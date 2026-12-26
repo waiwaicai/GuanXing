@@ -157,24 +157,6 @@ public enum PrivateResumeStorage {
         }
         return value.position >= 1
     }
-    public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
-        values.filter { $0.item.sourceID != sourceID }
-    }
-
-    /// 播放错误或首帧未建立不重复写；倒回片头也不能覆盖已保存的章节位置。
-    public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
-        guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
-        if let saved {
-            guard value.item.sourceID == saved.item.sourceID, value.lineName == saved.lineName, value.episodeIndex == saved.episodeIndex else { return true }
-            if invalidate == .watched { return true }
-            if saved.isWatched && invalidate != .interrupted { return value.isWatched && value.position >= value.duration - 10.0 }
-            if invalidate == .playback || invalidate == .interrupted { return value.position >= saved.position - 2.0 }
-            return value.isWatched && value.position >= value.duration - 10.0
-        }
-        if invalidate == .watched { return true }
-        if invalidate == .playback || invalidate == .interrupted { return value.isWatched }
-        return true
-    }
 }
 
 public enum SignedResumeInvalidation: Hashable, Sendable { case playback, interrupted, watched }
