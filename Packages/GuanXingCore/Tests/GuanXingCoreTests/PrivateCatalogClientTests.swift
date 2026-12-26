@@ -233,8 +233,9 @@ final class PrivateCatalogClientTests: XCTestCase {
         let shorter = PrivatePlaybackProgress(item: testItem(source: source, vodID: "interrupted", name: "中断"), lineName: "默认", episodeIndex: 0, position: 400, duration: 1200)
         XCTAssertEqual(PrivateResumeStorage.record(partial, in: reopened, allowedIDs: [source.id], invalidate: .interrupted).first?.position, 1000, "existing entry is not rolled back")
         XCTAssertEqual(PrivateResumeStorage.record(shorter, in: reopened, allowedIDs: [source.id], invalidate: .interrupted).first?.position, 400, "recovery on new item saves actual partial position")
+        // 成片结尾只在普通成功回写时规范为 watched；失效回放保留报告的实际 990 秒保存点，不虚构1000。
         let endTickResult = PrivateResumeStorage.record(endTick, in: reopened, allowedIDs: [source.id], invalidate: .playback)
-        XCTAssertEqual(endTickResult.first?.position, 1000)
+        XCTAssertEqual(endTickResult.first?.position, 990)
         let olderSaved = PrivatePlaybackProgress(item: item, lineName: saved.lineName, episodeIndex: saved.episodeIndex, position: 700, duration: 1000)
         let backwards = PrivateResumeStorage.record(olderSaved, in: partly, allowedIDs: [source.id], invalidate: .playback)
         XCTAssertEqual(backwards.first?.position, 900)

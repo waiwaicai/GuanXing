@@ -130,8 +130,11 @@ public enum PrivateResumeStorage {
         let existing = values.first { $0.id == entry.id }
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0 else { return values }
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
+        if invalidate == .interrupted, existing != nil { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
         if invalidate == .watched, let existing, existing.isWatched { return values }
+        // An interrupted session can save a new item, but cannot advance an existing episode to a new in-play tick; it must retain the saved checkpoint.
+        if invalidate == .interrupted, let existing, existing.item.sourceID == entry.item.sourceID, existing.lineName == entry.lineName, existing.episodeIndex == entry.episodeIndex { return values }
         let next = entry
         // Ordinary playback keeps its recorded position, including 990s. Only a real end or close uses the canonical endpoint.
         if invalidate == .watched || (invalidate == nil && entry.isWatched) { var finished = entry; finished.position = finished.duration; var result = values.filter { $0.id != finished.id }; result.insert(finished, at: 0); return Array(result.prefix(maximumCount)) }
