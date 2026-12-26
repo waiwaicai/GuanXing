@@ -139,8 +139,11 @@ public enum PrivateResumeStorage {
         return output
     }
 
-    /// 新集可单独保存；同一集重开可向前恢复，但不能用播放错误、倒回或未播完的数据抹掉已经确认的章节。
-    /// 普通写入允许前进，绝不由回退覆盖已保存点；播放故障和正常关闭是明确的不同状态。
+    public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
+        values.filter { $0.item.sourceID != sourceID }
+    }
+
+    /// 普通写入允许前进，绝不由回退覆盖已保存点；有来源归属的新条目可以分别保存。
     public static func shouldPersist(_ value: PrivatePlaybackProgress, at saved: PrivatePlaybackProgress?, invalidate: SignedResumeInvalidation?) -> Bool {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
         if invalidate == .watched { return saved != nil || value.isWatched }
