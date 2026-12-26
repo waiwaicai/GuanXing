@@ -131,8 +131,11 @@ public struct MovieSavingDownload: Codable, Hashable, Sendable {
     public var bytes: UInt64
     enum CodingKeys: String, CodingKey { case sequence, partialName, localName, expected, bytes }
     public init(_ part: MovieSavingSegment, id: UUID) {
-        self.sequence = part.sequence; self.partialName = id.uuidString + String(format: "-%08lld.part", part.sequence)
-        self.localName = part.localName; self.expected = part.expectedBytes ?? 0; self.bytes = 0
+        self.sequence = part.sequence
+        self.partialName = id.uuidString + String(format: "-%08lld.part", part.sequence)
+        self.localName = part.localName
+        self.expected = part.expectedBytes ?? 0
+        self.bytes = 0
     }
     public init(sequence: Int, id: UUID, partialName: String, localName: String, expected: UInt64, bytes: UInt64) { self.sequence = sequence; self.partialName = partialName; self.localName = localName; self.expected = expected; self.bytes = bytes }
 }
@@ -217,12 +220,11 @@ public struct MovieSavingPlan: Codable, Sendable {
     public var expected: UInt64 { queue.reduce(UInt64(0)) { total, download in
         total + (download.expected > 0 ? download.expected : (segments.first(where: { $0.sequence == download.sequence })?.expectedBytes ?? 0))
     } }
-    /// 累加已经写入的字节；拒绝空计数、重复完成以及会超过本段预期长度的数据。
+    /// 新字节须大于零且不超剩余长度；已完成的段不会再次计数。
     public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
         guard let index = queue.firstIndex(where: { $0.sequence == sequence && $0.expected > 0 }) else { return false }
-        guard bytes > 0, queue[index].bytes < queue[index].expected else { return false }
         let remaining = queue[index].expected - queue[index].bytes
-        guard bytes <= remaining else { return false }
+        guard bytes > 0, queue[index].bytes < queue[index].expected, bytes <= remaining else { return false }
         queue[index].bytes += bytes
         if queue[index].bytes == queue[index].expected, let part = segments.first(where: { $0.sequence == sequence }) { queue[index].localName = part.localName }
         return true

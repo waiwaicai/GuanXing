@@ -195,7 +195,7 @@ final class PrivateCatalogClientTests: XCTestCase {
 
     func testRefreshCannotChangeRenditionOrLeaveThePrivateSourceDomain() {
         let source = PrivateSourceCatalog.current.offers.first { $0.id == "hentaicity" }!.source()
-        let before = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?signature=old"
+        let before = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?validfrom=50&hash=old"
         let after = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?validfrom=100&hash=fresh"
         XCTAssertEqual(URLComponents(string: after)?.query, "validfrom=100&hash=fresh")
         XCTAssertEqual(URLComponents(string: before)?.host, "hls.hentaicity.com")
@@ -229,6 +229,8 @@ final class PrivateCatalogClientTests: XCTestCase {
         XCTAssertEqual(canary.first?.position, 700, "failed playback does not write its otherwise valid 900-second time as watched")
         XCTAssertEqual(partly.first?.position, 900, "a real playback tick can advance 700 to 900")
         let endTick = PrivatePlaybackProgress(item: item, lineName: saved.lineName, episodeIndex: saved.episodeIndex, position: 990, duration: 1000)
+        let partialTick = PrivateResumeStorage.record(endTick, in: reopened, allowedIDs: [source.id], invalidate: .interrupted)
+        XCTAssertEqual(partialTick.first?.position, 990)
         let endTickResult = PrivateResumeStorage.record(endTick, in: reopened, allowedIDs: [source.id], invalidate: .playback)
         XCTAssertEqual(endTickResult.first?.position, 1000)
         let olderSaved = PrivatePlaybackProgress(item: item, lineName: saved.lineName, episodeIndex: saved.episodeIndex, position: 700, duration: 1000)

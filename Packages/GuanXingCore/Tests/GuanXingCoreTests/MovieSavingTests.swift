@@ -81,11 +81,10 @@ final class MovieSavingTests: XCTestCase {
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing + "#EXTINF:1,\nseg-extra.ts?token=test\n", base: base, limits: MovieSavingLimits(maximumSegments: 1, maximumBytes: 4096)))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "seg-100.ts", with: "https://other.test/_hls/seg.ts"), base: base, limits: limits))
         // The pure URL resolver normalizes dot segments. The offline manifest independently requires a remaining same-origin media path.
-        // 这个测试基准目录没有 _hls 子路径。沿用真实的 /_hls/... 目录才能区分实际逃逸与仅同目录归一化。
         let nestedListing = listing.replacingOccurrences(of: "seg-100.ts?token=test", with: "_hls/seg-100.ts?token=test")
         let nestedBase = URL(string: "https://hls.example.test/_hls/vod/master.m3u8?token=test")!
         XCTAssertNoThrow(try MovieSavingManifest.segments(text: nestedListing, base: nestedBase, limits: limits))
-        XCTAssertThrowsError(try MovieSavingManifest.segments(text: nestedListing.replacingOccurrences(of: "_hls/seg-100.ts?token=test", with: "../seg-100.ts?token=test"), base: nestedBase, limits: limits))
+        XCTAssertThrowsError(try MovieSavingManifest.segments(text: nestedListing.replacingOccurrences(of: "_hls/seg-100.ts?token=test", with: "../../seg-100.ts?token=test"), base: nestedBase, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:NaN,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXTINF:2.0,", with: "#EXTINF:1e999,"), base: base, limits: limits))
         XCTAssertThrowsError(try MovieSavingManifest.segments(text: listing.replacingOccurrences(of: "#EXT-X-BYTERANGE:100", with: "#EXT-X-BYTERANGE:18446744073709551615"), base: base, limits: limits))

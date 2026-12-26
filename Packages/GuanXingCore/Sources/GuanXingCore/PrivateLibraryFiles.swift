@@ -132,7 +132,7 @@ public enum PrivateResumeStorage {
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
         var next = entry
-        if invalidate == .watched || (invalidate != .playback && invalidate != .interrupted && entry.isWatched) { next.position = next.duration }
+        if invalidate == .watched || entry.isWatched { next.position = next.duration }
         if let existing, existing.position == next.position, existing.duration == next.duration, existing.lineName == next.lineName, existing.episodeIndex == next.episodeIndex { return values }
         var output = values.filter { $0.id != next.id }
         output.insert(next, at: 0)
