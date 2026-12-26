@@ -185,9 +185,9 @@ final class PrivateCatalogClientTests: XCTestCase {
 
     func testRefreshCannotChangeRenditionOrLeaveThePrivateSourceDomain() {
         let source = PrivateSourceCatalog.current.offers.first { $0.id == "hentaicity" }!.source()
-        let before = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?old=1"
-        let after = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?fresh=2"
-        XCTAssertEqual(URLComponents(string: after)?.query, "fresh=2")
+        let before = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?signature=old"
+        let after = "https://hls.hentaicity.com/_hls/flv/0669/38368/,default,mobile,480p,720p,1080p,.mp4.urlset/index-f2-v1-a1.m3u8?validfrom=100&hash=fresh"
+        XCTAssertEqual(URLComponents(string: after)?.query, "validfrom=100&hash=fresh")
         XCTAssertEqual(URLComponents(string: before)?.host, "hls.hentaicity.com")
         XCTAssertEqual(source.api, PrivateSourceCatalog.hentaiCityAPI)
         let allowed = SignedResumeScope.permitsRefresh(from: before, to: after, isPrivate: true, originAPI: source.api)
@@ -220,7 +220,8 @@ final class PrivateCatalogClientTests: XCTestCase {
         let backwards = PrivateResumeStorage.record(olderSaved, in: all, allowedIDs: [source.id], invalidate: .playback)
         XCTAssertEqual(backwards.first?.position, 900)
         let refreshed = PrivateResumeStorage.record(earlier, in: all, allowedIDs: [source.id], invalidate: .watched)
-        XCTAssertEqual(refreshed.first?.position, 1000)
+        XCTAssertEqual(refreshed.first?.position, 1000, "near-end save is complete")
+        XCTAssertTrue(refreshed.first?.isWatched == true)
         XCTAssertTrue(refreshed.first?.isWatched == true)
         guard let inserted = PrivateResumeStorage.record(near, in: [], allowedIDs: [source.id]).first else { return XCTFail("Near-end entry not saved") }
         XCTAssertEqual(inserted.position, 1000)

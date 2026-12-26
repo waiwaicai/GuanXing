@@ -130,7 +130,8 @@ public enum PrivateResumeStorage {
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0,
               shouldPersist(entry, at: values.first { $0.id == entry.id }, invalidate: invalidate) else { return values }
         var entry = entry
-        if invalidate == .watched || entry.isWatched { entry.position = entry.duration }
+        let isRefreshedState = invalidate != .playback && invalidate != .interrupted
+        if invalidate == .watched || (isRefreshedState && entry.isWatched) { entry.position = entry.duration }
         var output = values.filter { $0.id != entry.id }
         output.insert(entry, at: 0)
         return output
@@ -146,11 +147,12 @@ public enum PrivateResumeStorage {
         if let saved {
             guard value.item.sourceID == saved.item.sourceID, value.lineName == saved.lineName, value.episodeIndex == saved.episodeIndex else { return true }
             if invalidate == .watched { return true }
-            if value.isWatched, invalidate != .playback { return true }
-            return value.position >= saved.position - 2.0
+            if invalidate == .playback || invalidate == .interrupted { return value.position >= saved.position - 2.0 }
+            return value.isWatched && value.position >= value.duration - 10.0
         }
         if invalidate == .watched { return true }
-        return invalidate != .playback || value.isWatched
+        if invalidate == .playback || invalidate == .interrupted { return value.isWatched }
+        return true
     }
 }
 

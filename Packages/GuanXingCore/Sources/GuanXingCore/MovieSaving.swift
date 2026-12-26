@@ -85,15 +85,15 @@ public enum MovieSavingManifest {
                 continue
             }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
-                let value = String(line.dropFirst(17))
-                guard expectedBytes == nil, !value.isEmpty, !value.contains(where: { $0 == "," || $0 == " " }), value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.badRange }
+                let requestedRange = String(line.dropFirst(17))
+                guard expectedBytes == nil, !requestedRange.isEmpty, requestedRange.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(requestedRange), size > 0, size <= limits.maximumSegmentBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.badRange }
                 expectedBytes = size
                 continue
             }
             if line.hasPrefix("#") { continue }
             guard let milliseconds = durationMilliseconds, let segmentLengthBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
             guard let next = MovieSavingVideoURL(line, relativeTo: base), let url = Optional(next.url),
-                          !next.original.contains("\\"), (next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//"))),
+                  !next.original.contains("\\"), (next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//"))),
                   url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == base.query,
                   url.path.lowercased().hasSuffix(".ts"), url.path != base.path else { throw MovieSavingProblem.unsupportedEncryption }
             if output.last?.url == url { throw MovieSavingProblem.invalidManifest }
@@ -132,8 +132,10 @@ public struct MovieSavingPlan: Codable, Sendable {
     public let segments: [MovieSavingSegment]
     public var queue: [MovieSavingDownload]
     /// 只保存脱敏后的传输头；解码与重新赋值也不能把凭据写回存档。
-    public var headers: [String: String] {
-        didSet { headers = headers.filter { !["cookie", "authorization"].contains($0.key.lowercased()) } }
+    public var headers: [String: String] { get { savedHeaders } set { savedHeaders = Self.safeHeaders(newValue) } }
+    private var savedHeaders: [String: String]
+    public static func safeHeaders(_ value: [String: String]) -> [String: String] {
+        value.filter { !["cookie", "authorization"].contains($0.key.lowercased()) }
     }
     public init(id: UUID, media: URL, segments: [MovieSavingSegment], originURL: URL, headers: [String: String], targetDirectory: URL, retained: [MovieSavingDownload] = []) {
         let saved = Dictionary(retained.map { ($0.sequence, $0) }, uniquingKeysWith: { _, latest in latest })
@@ -145,7 +147,7 @@ public struct MovieSavingPlan: Codable, Sendable {
                   !prior.partialName.contains("/"), !prior.partialName.contains("\\") else { return part }
             return MovieSavingSegment(sequence: part.sequence, url: part.url, durationMilliseconds: part.durationMilliseconds, expectedBytes: prior.expected, initName: part.initName, keyURI: part.keyURI)
         }
-        self.headers = headers.filter { !["cookie", "authorization"].contains($0.key.lowercased()) }
+        self.savedHeaders = Self.safeHeaders(headers)
         self.queue = self.segments.map { part in
             var next = MovieSavingDownload(part, id: id)
             guard let prior = saved[part.sequence], prior.localName == next.localName, prior.expected == next.expected,
