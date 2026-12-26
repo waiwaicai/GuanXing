@@ -130,11 +130,10 @@ public enum PrivateResumeStorage {
         let existing = values.first { $0.id == entry.id }
         guard allowedIDs.contains(entry.item.sourceID), entry.episodeIndex >= 0 else { return values }
         guard entry.position.isFinite, entry.duration.isFinite, entry.position >= 1, entry.duration > 0, entry.position <= entry.duration else { return values }
-        if invalidate == .interrupted, existing != nil { return values }
         guard shouldPersist(entry, at: existing, invalidate: invalidate) else { return values }
+        // Interrupted recovery is create-only: do not normalize or replace any already-saved checkpoint.
+        if invalidate == .interrupted, existing != nil { return values }
         if invalidate == .watched, let existing, existing.isWatched { return values }
-        // An interrupted session can save a new item, but cannot advance an existing episode to a new in-play tick; it must retain the saved checkpoint.
-        if invalidate == .interrupted, let existing, existing.item.sourceID == entry.item.sourceID, existing.lineName == entry.lineName, existing.episodeIndex == entry.episodeIndex { return values }
         let next = entry
         // Ordinary playback keeps its recorded position, including 990s. Only a real end or close uses the canonical endpoint.
         if invalidate == .watched || (invalidate == nil && entry.isWatched) { var finished = entry; finished.position = finished.duration; var result = values.filter { $0.id != finished.id }; result.insert(finished, at: 0); return Array(result.prefix(maximumCount)) }
@@ -153,13 +152,12 @@ public enum PrivateResumeStorage {
         guard value.position.isFinite, value.duration.isFinite, value.duration > 0, value.position >= 1, value.position <= value.duration else { return false }
         if invalidate == .watched { return saved != nil || value.position >= value.duration - 10 }
         if let saved {
+            if invalidate == .interrupted { return false }
             let sameEpisode = value.item.sourceID == saved.item.sourceID && value.lineName == saved.lineName && value.episodeIndex == saved.episodeIndex
             if sameEpisode {
-                if invalidate == .interrupted && saved.isWatched { return false }
                 if value.position >= saved.position - 2.0 { return true }
                 return invalidate == nil && value.position == saved.position && value.duration == saved.duration
             }
-            if invalidate == .interrupted && saved.isWatched { return false }
         }
         return invalidate != .interrupted || value.position < value.duration
     }
