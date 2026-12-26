@@ -85,7 +85,7 @@ public enum PrivateFileProtection {
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: temporary.path)
         #endif
         if FileManager.default.fileExists(atPath: url.path) {
-            guard FileManager.default.replaceItemAt(url, withItemAt: temporary) != nil else {
+            guard try FileManager.default.replaceItemAt(url, withItemAt: temporary) != nil else {
                 try? FileManager.default.removeItem(at: temporary)
                 throw PrivateLibraryError.missingDirectory
             }
