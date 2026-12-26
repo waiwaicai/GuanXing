@@ -37,6 +37,7 @@ jobs:
 
       - name: Run core tests
         run: |
+          set -o pipefail
           mkdir -p build
           cd Packages/GuanXingCore
           swift test 2>&1 | tee "$GITHUB_WORKSPACE/build/core-tests.log"
@@ -77,7 +78,6 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build app without code signing
-        if: always()
         run: |
           mkdir -p build
           set -o pipefail
@@ -93,8 +93,8 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             2>&1 | tee build/build.log
 
-      - name: Package app after core tests
-        if: hashFiles('build/derived/Build/Products/Release-iphoneos/*.app/Info.plist') != ''
+      - name: Package unsigned IPA
+        if: success()
         run: |
           APP_PATH="$(find build/derived/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)"
           if [ -z "$APP_PATH" ]; then
@@ -108,8 +108,10 @@ jobs:
           ls -lh build/GuanXing-unsigned.ipa
 
       - name: Upload unsigned IPA
+        if: success()
         uses: actions/upload-artifact@v7
         with:
+          if-no-files-found: error
           name: GuanXing-unsigned-ipa
           path: build/GuanXing-unsigned.ipa
           retention-days: 30
@@ -118,7 +120,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: GuanXing-core-tests-log
-          path: build/core-tests.log
+          name: GuanXing-build-log
+          path: build/build.log
           retention-days: 7
           if-no-files-found: ignore

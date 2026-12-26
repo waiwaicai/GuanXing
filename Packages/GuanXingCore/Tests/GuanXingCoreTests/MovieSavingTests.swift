@@ -31,7 +31,7 @@ final class MovieSavingTests: XCTestCase {
         let result = plan(parts)
         XCTAssertEqual(result.headers["Cookie"], nil)
         XCTAssertEqual(result.headers["Authorization"], nil)
-        XCTAssertFalse(result.headers.values.contains("not-forwarded"))
+        XCTAssertEqual(result.headers.contains { ["cookie", "authorization"].contains($0.key.lowercased()) }, false)
         XCTAssertFalse(result.readyToVerify)
         XCTAssertThrowsError(try result.manifest())
     }
@@ -120,8 +120,8 @@ final class MovieSavingTests: XCTestCase {
         let encoded = try JSONEncoder().encode(plan(try segments()))
         XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("not-forwarded"))
         let decoded = try XCTUnwrap(TryDecode.movie(encoded))
-        XCTAssertEqual(decoded.headers.keys.contains("Cookie"), false)
-        XCTAssertEqual(decoded.headers.keys.contains("Authorization"), false)
+        XCTAssertEqual(decoded.headers.count, 0)
+        XCTAssertEqual(decoded.queue.count, 3)
     }
     enum TryDecode { static func movie(_ data: Data) -> MovieSavingPlan? { try? JSONDecoder().decode(MovieSavingPlan.self, from: data) } }
 }

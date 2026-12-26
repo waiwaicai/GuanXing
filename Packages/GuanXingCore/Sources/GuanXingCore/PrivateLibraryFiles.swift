@@ -133,7 +133,7 @@ public enum PrivateResumeStorage {
         if invalidate == .watched || entry.isWatched { entry.position = entry.duration }
         var output = values.filter { $0.id != entry.id }
         output.insert(entry, at: 0)
-        return Array(output.prefix(maximumCount))
+        return output
     }
 
     public static func removing(_ sourceID: String, from values: [PrivatePlaybackProgress]) -> [PrivatePlaybackProgress] {
@@ -220,9 +220,12 @@ public struct PrivateResumeStore: Sendable {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         let stored = (try? decoder.decode([PrivatePlaybackProgress].self, from: data)) ?? []
-        return Array(stored.filter {
+        let sorted = stored.filter {
             $0.position.isFinite && $0.duration.isFinite && $0.duration > 0 && $0.position >= 0 && $0.position <= $0.duration
-        }.sorted { $0.updatedAt > $1.updatedAt }.prefix(PrivateResumeStorage.maximumCount))
+        }.sorted { $0.updatedAt > $1.updatedAt }
+        // 同一影片的不同集可同时续播；只有完全相同的条目才去重。
+        var seen = Set<String>()
+        return sorted.filter { seen.insert($0.id).inserted }.prefix(PrivateResumeStorage.maximumCount).map { $0 }
     }
 
     public func save(_ entries: [PrivatePlaybackProgress]) throws {

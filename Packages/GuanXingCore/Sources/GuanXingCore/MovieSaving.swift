@@ -86,18 +86,18 @@ public enum MovieSavingManifest {
             }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
                 let value = String(line.dropFirst(17))
-                guard expectedBytes == nil, !value.isEmpty, value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.badRange }
+                guard expectedBytes == nil, !value.isEmpty, !value.contains(where: { $0 == "," || $0 == " " }), value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.badRange }
                 expectedBytes = size
                 continue
             }
             if line.hasPrefix("#") { continue }
-            guard let milliseconds = durationMilliseconds, let segmentBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
+            guard let milliseconds = durationMilliseconds, let segmentLengthBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
             guard let next = MovieSavingVideoURL(line, relativeTo: base), let url = Optional(next.url),
-                  next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//")),
+                          !next.original.contains("\\"), (next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//"))),
                   url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == base.query,
                   url.path.lowercased().hasSuffix(".ts"), url.path != base.path else { throw MovieSavingProblem.unsupportedEncryption }
             if output.last?.url == url { throw MovieSavingProblem.invalidManifest }
-            output.append(.init(sequence: output.count, url: url, durationMilliseconds: milliseconds, expectedBytes: segmentBytes, initName: nil, keyURI: nil))
+            output.append(.init(sequence: output.count, url: url, durationMilliseconds: milliseconds, expectedBytes: segmentLengthBytes, initName: nil, keyURI: nil))
             durationMilliseconds = nil
             expectedBytes = nil
         }
@@ -137,24 +137,28 @@ public struct MovieSavingPlan: Codable, Sendable {
         self.targetDirectory = targetDirectory
         self.id = id; self.media = media; self.originURL = originURL
         self.segments = segments.enumerated().map { index, part in
-            guard index == part.sequence, let bytes = saved[part.sequence]?.expected, bytes > 0 else { return part }
-            return MovieSavingSegment(sequence: part.sequence, url: part.url, durationMilliseconds: part.durationMilliseconds, expectedBytes: bytes, initName: nil, keyURI: nil)
+            guard index == part.sequence, let prior = saved[part.sequence], prior.localName == part.localName,
+                  prior.expected > 0, prior.expected <= (part.expectedBytes ?? 0), prior.bytes <= prior.expected, !prior.partialName.isEmpty,
+                  !prior.partialName.contains("/"), !prior.partialName.contains("\\") else { return part }
+            return MovieSavingSegment(sequence: part.sequence, url: part.url, durationMilliseconds: part.durationMilliseconds, expectedBytes: prior.expected, initName: part.initName, keyURI: part.keyURI)
         }
-        self.headers = headers.filter { !["Cookie", "Authorization"].contains($0.key.lowercased()) }
-        // 用原来的部分文件 key 和偏移继续，不把它们换成同名的空文件重新开始。
-        self.queue = self.segments.enumerated().map { index, part in
+        self.headers = headers.filter { !["cookie", "authorization"].contains($0.key.lowercased()) }
+        self.queue = self.segments.map { part in
             var next = MovieSavingDownload(part, id: id)
-            guard index == part.sequence, let previous = saved[part.sequence], previous.localName == next.localName,
-                  previous.expected > 0, previous.expected <= next.expected, previous.bytes <= previous.expected,
-                  !previous.partialName.contains("/") && !previous.partialName.contains("\\") else { return next }
-            next.partialName = previous.partialName; next.expected = previous.expected; next.bytes = previous.bytes
+            guard let prior = saved[part.sequence], prior.localName == next.localName, prior.expected == next.expected,
+                  prior.bytes <= prior.expected, !prior.partialName.contains("/"), !prior.partialName.contains("\\") else { return next }
+            next.partialName = prior.partialName; next.bytes = prior.bytes
             return next
         }
     }
-    public var expected: UInt64 { segments.reduce(UInt64(0)) { $0 + ($1.expectedBytes ?? 0) } }
-    public mutating func accept(_ bytes: UInt64, for sequence: Int) -> Bool {
-        guard let index = queue.firstIndex(where: { $0.sequence == sequence && $0.bytes != $0.expected }), bytes <= queue[index].expected - queue[index].bytes else { return false }
-        queue[index].bytes += bytes
+    public var expected: UInt64 { queue.reduce(UInt64(0)) { total, download in
+        total + (download.expected > 0 ? download.expected : (segments.first(where: { $0.sequence == download.sequence })?.expectedBytes ?? 0))
+    } }
+    /// Reset only raw byte counts after repairing a file; manifest metadata stays intact.
+    public mutating func recount(bytes: UInt64, for sequence: Int, expected: UInt64) -> Bool {
+        guard expected > 0, bytes <= expected, let index = queue.firstIndex(where: { $0.sequence == sequence }) else { return false }
+        queue[index].expected = expected
+        queue[index].bytes = bytes
         return true
     }
     public var readyToVerify: Bool { queue.allSatisfy { $0.bytes == $0.expected } }

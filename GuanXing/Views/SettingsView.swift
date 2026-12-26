@@ -216,7 +216,7 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("隐私入口")
+                .accessibilityLabel("更多选项")
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .frame(minHeight: 44, alignment: .topLeading)
