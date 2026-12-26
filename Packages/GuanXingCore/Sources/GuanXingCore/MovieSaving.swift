@@ -72,34 +72,36 @@ public enum MovieSavingManifest {
         guard !lines.contains(where: { $0.hasPrefix("#EXT-X-KEY:") && !$0.contains("METHOD=NONE") }),
               !lines.contains(where: { $0.hasPrefix("#EXT-X-SESSION-KEY:") || $0.hasPrefix("#EXT-X-MAP:") || $0.hasPrefix("#EXT-X-STREAM-INF:") || $0.hasPrefix("#EXT-X-PREFETCH:") || $0.hasPrefix("#EXT-X-PART:") }) else { throw MovieSavingProblem.unsupportedEncryption }
         guard !lines.contains(where: { $0.hasPrefix("#EXT-X-I-FRAMES-ONLY") }), !text.lowercased().contains("skd://") else { throw MovieSavingProblem.unsupportedEncryption }
-        var duration: Int?
-        var expected: UInt64?
+        var durationMilliseconds: Int?
+        var expectedBytes: UInt64?
         var output: [MovieSavingSegment] = []
         for line in lines {
             if line.isEmpty { continue }
             if line.hasPrefix("#EXTINF:") {
-                guard duration == nil, let value = Double(line.dropFirst(8).split(separator: ",").first ?? ""),
+                guard durationMilliseconds == nil, let value = Double(line.dropFirst(8).split(separator: ",").first ?? ""),
                       value.isFinite, value >= 0, value <= 3600, value * 1000 <= Double(Int.max) else { throw MovieSavingProblem.invalidManifest }
-                duration = Int((value * 1000).rounded())
+                let milliseconds = Int((value * 1000).rounded())
+                durationMilliseconds = milliseconds
                 continue
             }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
                 let value = String(line.dropFirst(17))
-                guard expected == nil, !value.isEmpty, value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes else { throw MovieSavingProblem.badRange }
-                expected = size
+                guard expectedBytes == nil, !value.isEmpty, value.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 }), let size = UInt64(value), size > 0, size <= limits.maximumSegmentBytes else { throw MovieSavingProblem.badRange }
+                expectedBytes = size
                 continue
             }
             if line.hasPrefix("#") { continue }
-            guard let milliseconds = duration, let segmentBytes = expected, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
+            guard let milliseconds = durationMilliseconds, let segmentBytes = expectedBytes, output.count < limits.maximumSegments else { throw MovieSavingProblem.invalidManifest }
             guard let next = MovieSavingVideoURL(line, relativeTo: base), let url = Optional(next.url),
                   next.original.hasPrefix("https://") || (!next.original.contains("://") && !next.original.hasPrefix("//")),
                   url.scheme?.lowercased() == "https", url.host?.lowercased() == originHost.lowercased(), url.query == base.query,
                   url.path.lowercased().hasSuffix(".ts"), url.path != base.path else { throw MovieSavingProblem.unsupportedEncryption }
             if output.last?.url == url { throw MovieSavingProblem.invalidManifest }
             output.append(.init(sequence: output.count, url: url, durationMilliseconds: milliseconds, expectedBytes: segmentBytes, initName: nil, keyURI: nil))
-            duration = nil
+            durationMilliseconds = nil
+            expectedBytes = nil
         }
-        guard duration == nil, expected == nil, let end = lines.last, end == "#EXT-X-ENDLIST", !output.isEmpty, output.contains(where: { $0.expectedBytes != nil }) else { throw MovieSavingProblem.partialTransfer }
+        guard durationMilliseconds == nil, expectedBytes == nil, lines.last == "#EXT-X-ENDLIST", !output.isEmpty, output.allSatisfy({ ($0.expectedBytes ?? 0) > 0 }) else { throw MovieSavingProblem.partialTransfer }
         guard !output.contains(where: { $0.expectedBytes == nil }) else { throw MovieSavingProblem.unsupportedEncryption }
         let total = output.reduce(UInt64(0)) { $0 + ($1.expectedBytes ?? 0) }
         guard total >= UInt64(output.count), total <= limits.maximumBytes, output.allSatisfy({ ($0.expectedBytes ?? 0) <= total }) else { throw MovieSavingProblem.badLength }
