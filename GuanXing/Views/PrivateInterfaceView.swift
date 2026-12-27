@@ -61,7 +61,7 @@ struct PrivateInterfaceView: View {
     @ViewBuilder private func destination(_ entry: PrivateEntry) -> some View {
         switch entry {
         case .detail(let item):
-            PrivateDetailView(item: item, snapshot: state.snapshot, session: state.run)
+            PrivateDetailView(session: state.run, item: item, snapshot: state.snapshot)
         case .sections(let item):
             PrivateSectionsView(item: item, snapshot: state.snapshot, state: state)
         case .player(let item, let line, let episode):
