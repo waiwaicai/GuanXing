@@ -214,12 +214,15 @@ struct PrivateWorkspaceManager: View {
     }
 
     private var backupSection: some View {
-        Section("隐私库备份") {
-            Button("导出隐私库到文件") { exportLibrary() }.foregroundStyle(GXTheme.gold).disabled(loading).listRowBackground(GXTheme.surface)
+        Section {
+            Button { exportLibrary() } label: { Text("导出隐私库到文件").foregroundStyle(GXTheme.gold) }
+                .disabled(loading).listRowBackground(GXTheme.surface)
             PhotosPicker(selection: $backupItem, matching: .images, preferredItemEncoding: .compatible) {
                 Text("从「文件」导入隐私库…").font(.subheadline).foregroundStyle(GXTheme.gold)
             }.listRowBackground(GXTheme.surface)
             if let notice { Text(notice).font(.caption2).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface) }
+        } header: {
+            Text("隐私库备份")
         } footer: {
             Text("下载仅安装接口配置，不保存影片。隐私观看不进入普通历史或收藏。")
         }
@@ -367,7 +370,8 @@ struct PrivateWorkspaceManager: View {
                     if let found = PrivateSourceCatalog.current.offers.first(where: { $0.id == pair.value }) { items[pair.key] = found }
                 })
             let url = try app.privateLibraryFiles.writeBackup(archive)
-            let encoded = "\u{FEFF}" + try Data(contentsOf: url).base64EncodedString()
+            let payload = try Data(contentsOf: url)
+            let encoded = "\u{FEFF}" + payload.base64EncodedString()
             let uuid = UUID().uuidString
             let documentID = "private-library-" + uuid
             let pageURL = url.deletingLastPathComponent().appendingPathComponent(documentID + ".html")

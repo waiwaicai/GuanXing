@@ -1,5 +1,15 @@
+import Foundation
 import GuanXingCore
 import SwiftUI
+
+/// 所有隐私页面只共享本容器的栈；普通片源路由不参与。
+enum PrivateEntry: Hashable {
+    case detail(VodItem)
+    case sections(VodItem)
+    case player(VodItem, PlayLine, Int)
+    case privateResume(PrivatePlaybackProgress, Int)
+    case privateResumePlayback(PrivatePlaybackProgress, Int, Int, PlayLine)
+}
 
 /// 唯一的隐私全屏容器：直接提供发现/搜索/片源/管理，不递归嵌入。面板只关闭一次，关闭后旧会话失效。
 struct PrivateInterfaceView: View {

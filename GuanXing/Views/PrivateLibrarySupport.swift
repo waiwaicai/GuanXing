@@ -56,6 +56,13 @@ struct PrivateDetailView: View {
     var body: some View {
         ZStack {
             GXTheme.background.ignoresSafeArea()
+            detailBody
+        }
+        .navigationTitle("选择播放线路").navigationBarTitleDisplayMode(.inline)
+        .task { await loadDetail() }
+    }
+
+    @ViewBuilder private var detailBody: some View {
             Group {
                 if let detail {
                     ScrollView {
@@ -87,21 +94,20 @@ struct PrivateDetailView: View {
                     Text(error).foregroundStyle(GXTheme.secondaryText).font(.caption).padding()
                 } else { ProgressView().tint(GXTheme.gold) }
             }
+    }
+
+    @MainActor private func loadDetail() async {
+        guard detail == nil, error == nil else { return }
+        guard let source = snapshot.sources.first(where: { $0.id == item.sourceID && $0.isEnabled }) else {
+            error = "请先启用此隐私源，再查看片单。"
+            return
         }
-        .navigationTitle("选择播放线路").navigationBarTitleDisplayMode(.inline)
-        .task {
-            guard detail == nil, error == nil else { return }
-            guard let source = snapshot.sources.first(where: { $0.id == item.sourceID && $0.isEnabled }) else {
-                self.error = "请先启用此隐私源，再查看片单。"
-                return
-            }
-            do {
-                let result = try await PrivateCatalogClient(source: source).detail(id: item.vodID, fallbackName: item.name)
-                guard !Task.isCancelled, session?.valid(0) != false else { return }
-                detail = result
-            } catch is CancellationError { }
-            catch { self.error = PrivateViewError.unavailable.localizedDescription }
-        }
+        do {
+            let result = try await PrivateCatalogClient(source: source).detail(id: item.vodID, fallbackName: item.name)
+            guard !Task.isCancelled, session?.valid(0) != false else { return }
+            detail = result
+        } catch is CancellationError { }
+        catch { self.error = PrivateViewError.unavailable.localizedDescription }
     }
 }
 

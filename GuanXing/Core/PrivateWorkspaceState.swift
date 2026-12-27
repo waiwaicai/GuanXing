@@ -1,3 +1,4 @@
+import Foundation
 import GuanXingCore
 import Observation
 
