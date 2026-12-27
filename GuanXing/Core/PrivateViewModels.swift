@@ -10,37 +10,48 @@ final class PrivateCatalogPageModel {
     private(set) var page = 0
     private(set) var pageCount = 0
     private(set) var loading = false
+    private(set) var requestSourceID = ""
     var failure: String?
     var selectedCategory: String { categoryID }
     private var run = 0
 
     init(sourceID: String) { self.sourceID = sourceID }
 
-    func load(source: VodSource, category: String? = nil) async {
-        guard !loading else { return }
+    /// 换源或切分类时替代旧请求，不把旧源的返回写到新源列表里；重试也不会被遗留 loading 卡死。
+    func load(source: VodSource, category: String? = nil, force: Bool = false) async {
+        if !force, !categories.isEmpty, category == nil, page >= pageCount { return }
         run += 1
         let currentRun = run
         sourceID = source.id
-        if let category {
-            categoryID = category
+        requestSourceID = source.id
+        if category != nil || categoryID.isEmpty { categoryID = category ?? "1" }
+        if force || category != nil {
+            categories = []
             page = 0
             pageCount = 0
             items = []
             failure = nil
-        } else if !categories.isEmpty && page >= pageCount {
-            return
         }
         await fetch(source: source, next: page + 1, currentRun: currentRun)
     }
 
     func loadMore(source: VodSource) async {
-        guard page > 0 && page < pageCount && !loading && failure == nil else { return }
+        guard page > 0 && page < pageCount, let source = currentSource, source.id == sourceID, requestSourceID == source.id else { return }
         run += 1
         let currentRun = run
         await fetch(source: source, next: page + 1, currentRun: currentRun)
     }
 
+    @ObservationIgnored private var currentSource: VodSource?
+
+    func cancelLoads() {
+        run += 1
+        currentSource = nil
+        loading = false
+    }
+
     private func fetch(source: VodSource, next: Int, currentRun: Int) async {
+        currentSource = source
         loading = true
         defer { if run == currentRun { loading = false } }
         do {
@@ -48,11 +59,20 @@ final class PrivateCatalogPageModel {
             var reply: PrivateCatalogPage
             if categoryID == "1" {
                 if categories.isEmpty {
-                    let groups = try await client.categories()
-                    guard run == currentRun, !Task.isCancelled else { return }
-                    categories = groups
+                    do {
+                        let groups = try await client.categories()
+                        guard run == currentRun, !Task.isCancelled else { return }
+                        categories = groups
+                    } catch is CancellationError { return }
+                    catch { categories = [] }
                 }
-                reply = try await client.list(page: next)
+                do { reply = try await client.list(page: next) }
+                catch {
+                    guard run == currentRun, !Task.isCancelled else { return }
+                    if Task.isCancelled || categories.isEmpty { throw error }
+                    // 若列表接口异常重试已自动选中的分类，不能卡在空分类。
+                    if let selected = categories.first { reply = try await client.page(typeID: selected.id, page: next) } else { throw error }
+                }
             } else {
                 reply = try await client.page(typeID: categoryID, page: next)
                 if reply.items.isEmpty { reply = try await client.list(page: next) }

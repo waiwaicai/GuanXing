@@ -1,3 +1,4 @@
+import Foundation
 import GuanXingCore
 import PhotosUI
 import SwiftUI
@@ -8,14 +9,7 @@ enum PrivateViewError: LocalizedError {
     var errorDescription: String? { "片单暂时不可用，请稍后重试；当前列表不会改变。" }
 }
 
-@MainActor enum DataLoader {
-    static func readImportedLibrary(app: AppModel) -> PrivateLibraryExport? {
-        guard let data = UserDefaults.standard.data(forKey: "pendingPrivateLibraryImport"),
-              data.count <= 2_000_000 else { return nil }
-        UserDefaults.standard.removeObject(forKey: "pendingPrivateLibraryImport")
-        return decodeLibrary(data)
-    }
-
+enum DataLoader {
     static func decodeLibrary(_ body: Data) -> PrivateLibraryExport? {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -27,66 +21,19 @@ enum PrivateViewError: LocalizedError {
     }
 }
 
-extension PrivateInterfaceView {
-    func exportLibrary() {
-        do {
-            let archive = PrivateLibraryExport(
-                sources: snapshot.sources, liveSources: snapshot.liveSources,
-                installedCatalog: snapshot.installedOffers.reduce(into: [String: PrivateSourceOffer]()) { offers, pair in
-                    guard let found = PrivateSourceCatalog.current.offers.first(where: { $0.id == pair.value }) else { return }
-                    offers[pair.key] = found
-                }
-            )
-            let url = try app.privateLibraryFiles.writeBackup(archive)
-            let json = try Data(contentsOf: url)
-            let encoded = "\u{FEFF}" + json.base64EncodedString()
-            let uuid = UUID().uuidString
-            let documentID = "private-library-" + uuid
-            let pageURL = url.deletingLastPathComponent().appendingPathComponent(documentID + ".html")
-            let html = """
-            <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-            <title>观星隐私库备份</title>
-            <style>body{background:#090c13;color:#f7f9fc;font:17px system-ui;padding:24px}a{color:#f5ba59}small{color:#a3adc1}</style>
-            <h1>观星 · 私有索引</h1><p><small>仅包含成人源配置、已安装目录和私有直播列表。不包含视频、收藏、历史或普通片库。文件以本机文件保护保存，不是加密包，请自行保管。</small></p>
-            <p><small>分享面板中选择“存储到文件”，保留 HTML 和 TXT 两个文件。回到隐私页点“导入隐私库”，选择 HTML 再确认替换。</small></p>
-            """
-            guard let bytes = html.data(using: .utf8) else { throw PrivateViewError.unavailable }
-            try PrivateFileProtection.write(bytes, to: pageURL)
-            let txt = url.deletingLastPathComponent().appendingPathComponent(documentID + ".txt")
-            try PrivateFileProtection.write(Data(encoded.utf8), to: txt)
-            pendingTransfer = TransferFile(url: pageURL, payload: txt)
-        } catch {
-            notice = "导出失败：存储空间或文件保护不可用。"
-        }
-    }
-
-    func commitBackup(_ export: PrivateLibraryExport) {
-        var restored = PrivateCatalogSnapshot(sources: export.sources, liveSources: export.liveSources)
-        for (id, offer) in export.installedCatalog where restored.sources.contains(where: { $0.id == id }) {
-            let catalogID = PrivateSourceCatalog.current.offers.first(where: { $0.id == offer.id })?.id ?? offer.id
-            guard catalogID.unicodeScalars.allSatisfy({ $0.value < 128 && $0.value != 32 }) else { continue }
-            if let current = PrivateSourceCatalog.current.offers.first(where: { $0.id == catalogID }) {
-                restored.installedOffers[id] = current.id
-            } else if URLNormalizer.normalized(offer.api) != nil,
-                      id.hasPrefix("private_offer_" + catalogID) || catalogID.hasPrefix("private_offer_" + id) {
-                restored.installedOffers[id] = catalogID
-            }
-        }
-        snapshot = restored
-        persist()
-        pendingBackup = nil
-    }
-}
-
 struct TransferFile: Identifiable, Codable, Transferable, Hashable {
     var id: String { url.path + "|" + payload.path }
     let url: URL
     let payload: URL
 
+    // Share both the selector and validation payload so "存储到文件" saves both artifacts.
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .html) { file in SentTransferredFile(file.url) }
-        FileRepresentation(importedContentType: .html) { file in
-            TransferFile(url: file.file, payload: file.file)
+        FileRepresentation(exportedContentType: .html) { file in
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("GuanXing-Backup-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: file.url, to: folder.appendingPathComponent(file.url.lastPathComponent))
+            try FileManager.default.copyItem(at: file.payload, to: folder.appendingPathComponent(file.payload.lastPathComponent))
+            return SentTransferredFile(folder)
         }
     }
 }
@@ -98,6 +45,7 @@ extension VodSource {
 }
 
 struct PrivateDetailView: View {
+    let session: PrivateSessionRun?
     let item: VodItem
     let snapshot: PrivateCatalogSnapshot
     @State private var detail: VodDetail?
@@ -149,6 +97,7 @@ struct PrivateDetailView: View {
             }
             do {
                 let result = try await PrivateCatalogClient(source: source).detail(id: item.vodID, fallbackName: item.name)
+                guard !Task.isCancelled, session?.valid(0) != false else { return }
                 detail = result
             } catch is CancellationError { }
             catch { self.error = PrivateViewError.unavailable.localizedDescription }
@@ -183,7 +132,7 @@ struct PrivatePlayerView: View {
     let line: PlayLine
     let episodeIndex: Int
     let source: VodSource
-    var session: PrivatePlaybackCoordinator?
+    var run: PrivateSessionRun?
     var resumePosition: Double = 0
     @State private var model: PlayerModel?
     @State private var failure: String?
@@ -223,7 +172,7 @@ struct PrivatePlayerView: View {
         }
         .navigationBarBackButtonHidden(true).toolbar(.hidden, for: .navigationBar)
         .task { await prepare() }
-        .onChange(of: source.isEnabled) { _, enabled in if !enabled, session?.revoked != true { dismiss() } }
+        .onChange(of: source.isEnabled) { _, enabled in if !enabled, run?.valid(0) == true { dismiss() } }
         .onChange(of: model?.duration ?? 0) { _, _ in if let model { applyInitialSeek(model, allowInitiate: false) } }
         .onChange(of: model?.isPlaying ?? false) { _, active in if let model, active { applyInitialSeek(model, allowInitiate: true) } }
         .onDisappear {
@@ -263,12 +212,13 @@ struct PrivatePlayerView: View {
 
     private func storeProgress() {
         guard let snapshot = model?.progressSnapshot(allowPrivate: true) else { return }
-        guard let session else { return }
-        let saved = PrivateCatalogStore(files: session.files).load()
+        guard let run, run.valid(0) else { return }
+        let coordinator = run.coordinator
+        let saved = PrivateCatalogStore(files: coordinator.files).load()
         let sourceID = PrivateSourceCatalog.privateSourceID(item.sourceID, in: saved)
-        guard let sourceID, saved.sources.contains(where: { $0.id == sourceID || item.sourceID.hasPrefix($0.id + "_") }) else { return }
+        guard let sourceID, saved.sources.contains(where: { $0.id == sourceID && $0.isEnabled && $0.isAdult }) else { return }
         let invalidation = SignedResumeScope.isSignatureURL(model?.episode?.url ?? line.episodes[episodeIndex].url) ? (invalidate ?? .playback) : nil
-        session.record(item: VodItem(sourceID: sourceID, sourceName: item.sourceName, vodID: item.vodID, name: item.name),
+        coordinator.record(item: VodItem(sourceID: sourceID, sourceName: item.sourceName, vodID: item.vodID, name: item.name),
                        line: snapshot.line, episodeIndex: snapshot.episodeIndex,
                        position: snapshot.position, duration: model?.duration ?? snapshot.duration, invalidation: invalidation)
     }
@@ -303,7 +253,7 @@ struct PrivateResumePlaybackView: View {
     let entry: PrivatePlaybackProgress
     let lineIndex: Int
     let snapshot: PrivateCatalogSnapshot
-    let session: PrivatePlaybackCoordinator
+    let run: PrivateSessionRun
     @Binding var path: [PrivateEntry]
     @State private var ready = false
     @State private var failure: String?
@@ -327,12 +277,14 @@ struct PrivateResumePlaybackView: View {
             failure = "原隐私源已停用或移除。"
             return
         }
-        let live = await session.resume(entry, source: source, lineIndex: lineIndex, episodeIndex: entry.episodeIndex, authority: (session.generation, lineIndex))
+        guard run.valid(0) else { failure = "此隐私会话已结束，请重新进入后重试。"; return }
+        let live = await run.coordinator.resume(entry, source: source, lineIndex: lineIndex, episodeIndex: entry.episodeIndex, authority: (run.coordinator.generation, lineIndex))
+        guard run.valid(0) else { return }
         guard let launch = live else {
             failure = "原片单线路已变化；未定位到上次观看的分集，未自动改播其他内容。"
             return
         }
-        guard !session.revoked else { return }
+        guard !run.coordinator.revoked else { return }
         ready = true
         // 已解出的地址随本次临时路由；磁盘索引不保存 HLS 签名。
         path.append(.privateResumePlayback(entry, lineIndex, launch.episodeIndex, launch.detail.lines[lineIndex]))

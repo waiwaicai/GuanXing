@@ -1,17 +1,15 @@
-import Observation
-import GuanXingCore
 import SwiftUI
+import GuanXingCore
 
-/// 三点打开的独立空间。只使用快照中已安装的成人源和本会话的续播；不挂载普通发现/搜索。
+/// 三点打开的唯一隐私页面。发现、搜索、片源和管理均为普通内容页，绝不嵌入自身。
 struct PrivateSectionsView: View {
     let item: VodItem
     let snapshot: PrivateCatalogSnapshot
     @Environment(AppModel.self) private var app
+    @Bindable var state: PrivateWorkspaceState
     @State private var mode: WorkspaceMode = .discover
-    @State private var managementReady = false
-    @State private var managerPane: PrivateManagerPane
     @State private var searchCompleted = false
-    @State private var selectedSourceID: String
+    @State private var selectedSourceID = ""
     @State private var model = PrivateCatalogPageModel(sourceID: "")
     @State private var searchText = ""
     @State private var searching = false
@@ -22,58 +20,31 @@ struct PrivateSectionsView: View {
 
     private enum WorkspaceMode: Hashable { case discover, search, sources, manage }
 
-    init(item: VodItem, snapshot: PrivateCatalogSnapshot) {
-        self.item = item
-        self.snapshot = snapshot
-        _managerPane = State(initialValue: PrivateManagerPane(snapshot: snapshot, item: item))
-        let available = Self.availableSources(snapshot)
-        let requested = available.contains { $0.id == item.sourceID } ? item.sourceID : available.first?.id
-        _selectedSourceID = State(initialValue: requested ?? "")
-    }
+    private var sources: [VodSource] { state.enabled ? state.sources : [] }
 
-    private static func availableSources(_ snapshot: PrivateCatalogSnapshot) -> [VodSource] {
-        snapshot.sources.filter { $0.isEnabled && $0.isAdult }
-    }
+    private var selectedSource: VodSource? { sources.first { $0.id == selectedSourceID } }
 
-    private var selectedSource: VodSource? {
-        Self.availableSources(snapshot).first { $0.id == selectedSourceID }
-    }
+    private var availableIDs: [String] { sources.map(\.id) }
 
     var body: some View {
         VStack(spacing: 0) {
             workspaceTabs
-            if mode == .manage, managementReady { managerPane.content }
-            else if mode == .manage { ProgressView("正在打开管理…").tint(GXTheme.gold).frame(maxWidth: .infinity, maxHeight: .infinity) }
-            else if selectedSource == nil { emptySources }
+            if mode == .manage { PrivateWorkspaceManager(state: state) }
+            else if sources.isEmpty { noEnabledSource }
             else { content }
         }
         .gxScreenBackground()
         .navigationTitle("隐私")
         .navigationBarTitleDisplayMode(.inline)
         .task { await refreshDiscovery() }
-        .onChange(of: selectedSourceID) { _, _ in
-            searchTask?.cancel()
-            searchGeneration += 1
-            searching = false
-            searchCompleted = false
-            searchResult = []
-            searchFailures = []
+        .onAppear {
+            if selectedSource == nil { selectedSourceID = sources.first?.id ?? "" }
         }
-        .onChange(of: availableIDs) { _, ids in
-            if !ids.contains(selectedSourceID) {
-                selectedSourceID = ids.first ?? ""
-                searchTask?.cancel()
-            }
-        }
-        .onDisappear { searchTask?.cancel(); searchGeneration += 1 }
-        .task {
-            managerPane.app = app
-            if managerPane.library == nil { managerPane.library = PrivateInterfaceView.make(snapshot: snapshot, item: item) }
-            managementReady = true
-        }
+        .onChange(of: state.enabled) { _, _ in resetSelection() }
+        .onChange(of: availableIDs) { _, ids in if !ids.contains(selectedSourceID) { resetSelection() } }
+        .onChange(of: selectedSourceID) { _, _ in clearSearch() }
+        .onDisappear { searchTask?.cancel(); searchGeneration += 1; model.cancelLoads() }
     }
-
-    private var availableIDs: [String] { Self.availableSources(snapshot).map(\.id) }
 
     private var workspaceTabs: some View {
         HStack(spacing: 6) {
@@ -81,7 +52,6 @@ struct PrivateSectionsView: View {
             tab("搜索", icon: "magnifyingglass", mode: .search)
             tab("片源", icon: "antenna.radiowaves.left.and.right", mode: .sources)
             tab("管理", icon: "slider.horizontal.3", mode: .manage)
-                .accessibilityLabel("隐私管理")
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(GXTheme.surface)
@@ -90,19 +60,22 @@ struct PrivateSectionsView: View {
     private func tab(_ title: String, icon: String, mode: WorkspaceMode) -> some View {
         Button { self.mode = mode } label: {
             Label(title, systemImage: icon).font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity).frame(minHeight: 38)
+                .frame(maxWidth: .infinity).frame(minHeight: 44)
                 .foregroundStyle(self.mode == mode ? GXTheme.background : GXTheme.secondaryText)
                 .background(self.mode == mode ? GXTheme.gold : Color.clear, in: RoundedRectangle(cornerRadius: 10))
         }.buttonStyle(.plain)
     }
 
-    private var emptySources: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "lock.doc").font(.title2).foregroundStyle(GXTheme.gold)
-            Text("还没有启用的成人源").foregroundStyle(.white)
-            Text("在「管理」安装或启用成人源，然后回到这里浏览。").font(.caption).foregroundStyle(GXTheme.secondaryText)
-                .multilineTextAlignment(.center)
-            Button("打开管理") { mode = .manage }.foregroundStyle(GXTheme.gold)
+    private var noEnabledSource: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "tray").font(.title2).foregroundStyle(GXTheme.gold)
+            Text(state.snapshot.sources.isEmpty ? "当前没有成人源" : "成人源已停用").foregroundStyle(.white)
+            Text(state.snapshot.sources.isEmpty ? "打开「管理」，下载内置源或添加订阅地址，然后选择需要启用的源。" : "到「管理」开启一个已安装的成人源。你的已保存配置不会丢失。")
+                .font(.caption).foregroundStyle(GXTheme.secondaryText).multilineTextAlignment(.center)
+            Button("打开管理") { mode = .manage }.font(.subheadline.weight(.semibold)).foregroundStyle(GXTheme.gold)
+                .padding(.horizontal, 18).frame(minHeight: 44)
+                .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .accessibilityLabel("打开成人源管理页面")
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -110,14 +83,14 @@ struct PrivateSectionsView: View {
         switch mode {
         case .discover: discover
         case .search: search
-        case .sources: sources
-        case .manage: managerPane.content
+        case .sources: sourceList
+        case .manage: EmptyView()
         }
     }
 
     private var sourcePicker: some View {
         Menu {
-            ForEach(Self.availableSources(snapshot)) { source in
+            ForEach(sources) { source in
                 Button { selectedSourceID = source.id } label: {
                     if source.id == selectedSourceID { Label(source.name, systemImage: "checkmark") } else { Text(source.name) }
                 }
@@ -165,7 +138,8 @@ struct PrivateSectionsView: View {
                     }
                     if let error = model.failure, model.items.isEmpty {
                         Text(error).font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
-                        Button("重新加载") { Task { if let source = selectedSource { await model.load(source: source, category: model.selectedCategory) } } }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
+                        Button("重新加载") { Task { if let source = selectedSource { await model.load(source: source, category: model.selectedCategory) } } }
+                            .foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
                     } else if model.loading && model.items.isEmpty {
                         ProgressView().tint(GXTheme.gold).frame(maxWidth: .infinity).frame(minHeight: 42).listRowBackground(GXTheme.surface)
                     } else if model.items.isEmpty {
@@ -174,7 +148,7 @@ struct PrivateSectionsView: View {
                         Button(model.loading ? "加载中…" : "加载更多") { loadMore() }
                             .foregroundStyle(GXTheme.gold).disabled(model.loading).listRowBackground(GXTheme.surface)
                     }
-                }.listRowBackground(GXTheme.surface)
+                }
             }
             .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
             .refreshable { if let source = selectedSource { await model.load(source: source, category: model.selectedCategory) } }
@@ -186,15 +160,21 @@ struct PrivateSectionsView: View {
             Section {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(GXTheme.secondaryText)
-                    TextField("", text: $searchText, prompt: Text("搜索当前成人源").foregroundStyle(GXTheme.secondaryText))
+                    TextField("", text: $searchText, prompt: Text("输入片名，在当前成人源内搜索").foregroundStyle(GXTheme.secondaryText))
                         .foregroundStyle(.white).autocorrectionDisabled().textInputAutocapitalization(.never)
                         .submitLabel(.search).onSubmit { runSearch() }
                     Button("搜索") { runSearch() }.foregroundStyle(GXTheme.gold).disabled(!canSearch)
                 }.padding(.vertical, 7)
             }.listRowBackground(GXTheme.surface)
-            Section {
-                sourcePicker
-            }.listRowBackground(GXTheme.surface)
+            Section { sourcePicker }.listRowBackground(GXTheme.surface)
+            if searching {
+                HStack(spacing: 8) { ProgressView().tint(GXTheme.gold); Text("正在搜索 \(selectedSource?.name ?? "当前成人源")…") }
+                    .font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
+            }
+            if searchCompleted, searchResult.isEmpty, searchFailures.isEmpty, !searching, let source = selectedSource {
+                Text("没有找到匹配的影片。\n查询仅对「\(source.name)」发起，点击搜索可重试。")
+                    .font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
+            }
             if !searchResult.isEmpty {
                 Section("找到 \(searchResult.count) 部") {
                     ForEach(searchResult) { entry in
@@ -208,20 +188,7 @@ struct PrivateSectionsView: View {
                 Text("搜索暂不可用：" + searchFailures.joined(separator: "、") + "。请稍后重试，或切换其他已启用成人源。")
                     .font(.caption).foregroundStyle(GXTheme.danger).listRowBackground(GXTheme.surface)
             }
-        }
-        .overlay {
-            if searching {
-                VStack(spacing: 10) {
-                    ProgressView().tint(GXTheme.gold)
-                    Text("正在搜索 \(selectedSource?.name ?? "当前成人源")…")
-                        .font(.caption).foregroundStyle(GXTheme.secondaryText)
-                }.padding(20).background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 14))
-            } else if searchResult.isEmpty, searchFailures.isEmpty, searchCompleted {
-                Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "输入片名后点搜索；只在当前成人源内查找。" : "没有找到匹配的影片。")
-                    .font(.caption).foregroundStyle(GXTheme.secondaryText).padding(24).multilineTextAlignment(.center).allowsHitTesting(false)
-            }
-        }
-        .listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
+        }.listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
     }
 
     private var canSearch: Bool {
@@ -234,29 +201,24 @@ struct PrivateSectionsView: View {
         let generation = searchGeneration
         let value = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, let source = selectedSource else { searchResult = []; searching = false; return }
-        searchResult = []
-        searchFailures = []
-        searchCompleted = false
-        searching = true
+        searchResult = []; searchFailures = []; searchCompleted = false; searching = true
         searchTask = Task {
             do {
                 let found = try await PrivateCatalogClient(source: source).search(keyword: value, maximumPages: 1)
                 guard !Task.isCancelled, generation == searchGeneration else { return }
-                searchResult = found.filter { $0.sourceID == source.id }
+                searchResult = found.filter { $0.sourceID == source.id && $0.name.localizedCaseInsensitiveContains(value) }
             } catch {
                 guard !Task.isCancelled, generation == searchGeneration else { return }
-                searchResult = []
-                searchFailures = [source.name]
+                searchResult = []; searchFailures = [source.name]
             }
             if generation == searchGeneration { searching = false; searchCompleted = true }
         }
     }
 
-    private var sources: some View {
+    private var sourceList: some View {
         List {
-            Section("已启用的成人源") {
-                sourcePicker
-                ForEach(Self.availableSources(snapshot)) { source in
+            Section("已启用的成人源 · \(sources.count)") {
+                ForEach(sources) { source in
                     Button { selectedSourceID = source.id; mode = .discover } label: {
                         HStack(spacing: 10) {
                             VStack(alignment: .leading, spacing: 3) {
@@ -264,39 +226,68 @@ struct PrivateSectionsView: View {
                                 Text(source.host).font(.caption2).foregroundStyle(GXTheme.secondaryText).lineLimit(1)
                             }
                             Spacer()
-                            Text(source.id == selectedSourceID ? "当前" : "浏览").font(.caption).foregroundStyle(GXTheme.gold)
-                        }.contentShape(Rectangle()).frame(minHeight: 38)
+                            Text(source.id == selectedSourceID ? "当前 · 浏览" : "浏览").font(.caption).foregroundStyle(GXTheme.gold)
+                        }.contentShape(Rectangle()).frame(minHeight: 44)
                     }.buttonStyle(.plain).listRowBackground(GXTheme.surface)
                 }
-            }.listRowBackground(GXTheme.surface)
+            }
+            Section("已保存但未启用的源 · \(state.snapshot.sources.filter { !$0.isEnabled }.count)") {
+                if state.snapshot.sources.allSatisfy(\.isEnabled) { Text("没有其他已安装的源。").font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface) }
+                ForEach(state.snapshot.sources.filter { !$0.isEnabled }) { source in
+                    HStack {
+                        Text(source.name).font(.subheadline).foregroundStyle(.white)
+                        Spacer()
+                        Button("启用") { enableInstalled(source) }.font(.caption.weight(.semibold)).foregroundStyle(GXTheme.gold)
+                    }.listRowBackground(GXTheme.surface)
+                }
+                Button("安装其他成人源") { mode = .manage }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
+            }
         }.listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
     }
 
+    private func enableInstalled(_ source: VodSource) {
+        var next = state.snapshot
+        guard let index = next.sources.firstIndex(where: { $0.id == source.id }) else { return }
+        next.sources[index].isEnabled = true
+        guard PrivateCatalogStore(files: app.privateLibraryFiles).save(next) else { return }
+        state.replaceSnapshot(next)
+        state.enable(true, app: app)
+        selectedSourceID = source.id
+        mode = .discover
+    }
+
+    private func clearSearch() {
+        searchTask?.cancel(); searchGeneration += 1; searching = false; searchCompleted = false; searchResult = []; searchFailures = []
+        if searchCompleted { searchText = "" }
+    }
+
+    private func resetSelection() {
+        selectedSourceID = sources.first?.id ?? ""
+        let next = selectedSourceID
+        clearSearch()
+        Task { await loadSource(id: next) }
+    }
+
     private func refreshDiscovery() async {
-        guard model.items.isEmpty, model.failure == nil, let source = selectedSource else { return }
+        if selectedSource == nil { selectedSourceID = sources.first?.id ?? "" }
+        await loadSource(id: selectedSourceID)
+    }
+
+    private func loadSource(id: String) async {
+        model.cancelLoads()
+        model = PrivateCatalogPageModel(sourceID: id)
+        guard let source = sources.first(where: { $0.id == id }) else { return }
         await model.load(source: source)
     }
 
     private func changeCategory(_ id: String) {
         guard id != model.selectedCategory, let source = selectedSource else { return }
+        model.cancelLoads()
         Task { await model.load(source: source, category: id) }
     }
 
     private func loadMore() {
         guard let source = selectedSource else { return }
         Task { await model.loadMore(source: source) }
-    }
-}
-
-@MainActor @Observable
-final class PrivateManagerPane {
-    let snapshot: PrivateCatalogSnapshot
-    let item: VodItem
-    weak var app: AppModel?
-    var library: PrivateInterfaceView?
-    init(snapshot: PrivateCatalogSnapshot, item: VodItem) { self.snapshot = snapshot; self.item = item }
-    @ViewBuilder var content: some View {
-        if let app, let library { library.environment(app).environment(AppRouter()) }
-        else { Text("请输入隐私订阅后，再管理此空间。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
     }
 }
