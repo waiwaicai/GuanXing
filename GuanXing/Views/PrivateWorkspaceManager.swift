@@ -9,7 +9,6 @@ struct PrivateWorkspaceManager: View {
     @Environment(AppModel.self) private var app
     @Bindable var state: PrivateWorkspaceState
     @State private var snapshot = PrivateCatalogSnapshot()
-    @State private var enabled = false
     @State private var value = ""
     @State private var message: String?
     @State private var loading = false
@@ -25,7 +24,6 @@ struct PrivateWorkspaceManager: View {
     private var session: PrivateSessionRun { state.run ?? PrivateSessionRun(files: app.privateLibraryFiles) }
 
     private var store: PrivateCatalogStore { PrivateCatalogStore(files: app.privateLibraryFiles) }
-    private var currentSnapshot: PrivateCatalogSnapshot { state.snapshot }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,7 +45,7 @@ struct PrivateWorkspaceManager: View {
         }
         .gxScreenBackground()
         .task {
-            state.replaceSnapshot(snapshot)
+            snapshot = state.snapshot
             offers = PrivateSourceCatalog.current.offers
             notice = nil
         }
@@ -81,11 +79,11 @@ struct PrivateWorkspaceManager: View {
 
     private var healthSummary: some View {
         HStack(spacing: 12) {
-            Image(systemName: enabled ? "checkmark.circle.fill" : "eye.slash").foregroundStyle(enabled ? GXTheme.success : GXTheme.gold)
+            Image(systemName: state.enabled ? "checkmark.circle.fill" : "eye.slash").foregroundStyle(state.enabled ? GXTheme.success : GXTheme.gold)
             VStack(alignment: .leading, spacing: 2) {
-                Text(enabled ? "本会话可浏览 · \(snapshot.sources.count) 个源 · \(snapshot.installedSources().count) 个已安装条目" : "当前关闭 · \(snapshot.sources.count) 个已保存源 · \(snapshot.installedSources().count) 个已安装条目")
+                Text(state.enabled ? "本会话可浏览 · \(snapshot.sources.count) 个源 · \(snapshot.installedSources().count) 个已安装条目" : "当前关闭 · \(snapshot.sources.count) 个已保存源 · \(snapshot.installedSources().count) 个已安装条目")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                Text(enabled ? "关闭本空间或重启后停用，需要再次打开。" : "打开开关后，去「片源」选择成人源。")
+                Text(state.enabled ? "关闭本空间或重启后停用，需要再次打开。" : "打开开关后，去「片源」选择成人源。")
                     .font(.caption2).foregroundStyle(GXTheme.secondaryText)
             }
             Spacer()
@@ -97,9 +95,9 @@ struct PrivateWorkspaceManager: View {
     private var sourceAccessSection: some View {
         Section("会话") {
             HStack(spacing: 10) {
-                Button { enabled.toggle() } label: {
-                    Label(enabled ? "已启用 · 点此关闭" : "未启用 · 点此启用", systemImage: enabled ? "eye.fill" : "eye.slash")
-                        .font(.caption.weight(.medium)).foregroundStyle(enabled ? GXTheme.gold : GXTheme.secondaryText)
+                Button { state.enable(!state.enabled, app: app); if state.enabled { snapshot = state.snapshot } } label: {
+                    Label(state.enabled ? "已启用 · 点此关闭" : "未启用 · 点此启用", systemImage: state.enabled ? "eye.fill" : "eye.slash")
+                        .font(.caption.weight(.medium)).foregroundStyle(state.enabled ? GXTheme.gold : GXTheme.secondaryText)
                         .padding(.horizontal, 12).frame(minHeight: 42)
                         .background(GXTheme.surfaceElevated, in: Capsule())
                 }.buttonStyle(.plain).disabled(snapshot.sources.isEmpty)
@@ -248,7 +246,6 @@ struct PrivateWorkspaceManager: View {
 
     private func setEnabledState() {
         let active = snapshot.sources.contains { $0.isEnabled && $0.isAdult }
-        enabled = active
         state.enable(active, app: app)
     }
 

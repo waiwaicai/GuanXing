@@ -64,6 +64,7 @@ final class PrivateWorkspaceState {
         enabled = false
         app.isIsolated = false
         app.privateSessionToken = nil
+        for index in snapshot.sources.indices { snapshot.sources[index].isEnabled = false }
         run?.close()
     }
 }
