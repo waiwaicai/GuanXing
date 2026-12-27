@@ -69,7 +69,9 @@ struct PrivateInterfaceView: View {
                 PrivatePlayerView(item: item, line: line, episodeIndex: episode, source: source, run: state.run)
             } else { Text("此源已停用。返回「片源」重新选择。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
         case .privateResume(let progress, let line):
-            PrivateResumePlaybackView(entry: progress, lineIndex: line, snapshot: state.snapshot, run: state.run, path: $pushed)
+            if let run = state.run, state.enabled {
+                PrivateResumePlaybackView(entry: progress, lineIndex: line, snapshot: state.snapshot, run: run, path: $pushed)
+            } else { Text("请先启用成人源再继续播放。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
         case .privateResumePlayback(let progress, let line, let episode, let resolved):
             if !progress.isWatched, let source = state.sources.first(where: { $0.id == progress.item.sourceID }) {
                 PrivatePlayerView(item: progress.item, line: resolved, episodeIndex: episode, source: source, run: state.run, resumePosition: progress.position)
