@@ -1,11 +1,24 @@
 import { http } from '@kit.NetworkKit';
 import { preferences } from '@kit.ArkData';
+import { fileIo as fs } from '@kit.CoreFileKit';
+import { request } from '@kit.BasicServicesKit';
+import { common } from '@kit.AbilityKit';
 import { SourceParser, SourceSite, VideoItem, EpisodeItem, ParsedRepository } from '../utils/SourceParser';
 import { BuiltinCatalog, BuiltinLiveSource } from '../utils/BuiltinCatalog';
 
 interface CategoryItem {
   id: string;
   name: string;
+}
+
+interface MediaCacheItem {
+  key: string;
+  url: string;
+  file: string;
+  name: string;
+  kind: string;
+  size: number;
+  createdAt: number;
 }
 
 interface HistoryRecord {
@@ -46,6 +59,13 @@ struct Index {
   @State private playbackTime: number = 0;
   @State private playbackDuration: number = 0;
   @State private currentEpisode: number = 0;
+  @State private cachedMedia: MediaCacheItem[] = [];
+  @State private cacheDownloading: boolean = false;
+  @State private cacheProgress: number = 0;
+  @State private cacheMessage: string = '';
+  @State private forceRemote: boolean = false;
+  private appContext?: common.Context;
+  private cacheVersion: number = 0;
   private controller: VideoController = new VideoController();
   private pendingSeekPosition: number = 0;
   private lastHistorySaveAt: number = 0;
@@ -112,6 +132,7 @@ struct Index {
       const context = this.getUIContext().getHostContext();
       if (context) {
         this.store = preferences.getPreferencesSync(context, { name: 'guanxing' });
+        this.appContext = context;
       }
     } catch (error) {
       this.status = '本机配置不可用，已使用默认设置';
@@ -124,6 +145,7 @@ struct Index {
     const savedCategories = this.readPreference('cachedCategories', '[]');
     const savedHistory = this.readPreference('history', '[]');
     const cachedLive = this.readPreference('cachedLiveChannels', '[]');
+    const savedMediaCache = this.readPreference('mediaCacheIndex', '[]');
     this.sites = BuiltinCatalog.vod();
     this.liveRepositories = BuiltinCatalog.live().map((item: BuiltinLiveSource) => item.url);
     if (savedRepositories.length > 0) {
@@ -272,6 +294,39 @@ struct Index {
     } catch (error) {
       this.liveChannels = [];
     }
+    try {
+      const parsed = JSON.parse(savedMediaCache) as Object;
+      if (Array.isArray(parsed)) {
+        const records: MediaCacheItem[] = [];
+        for (const value of parsed as Object[]) {
+          const map = value as Record<string, Object>;
+          const file = SourceParser.stringOf(map, 'file');
+          const url = SourceParser.stringOf(map, 'url');
+          if (file.length === 0 || url.length === 0) {
+            continue;
+          }
+          try {
+            if (!fs.accessSync(file)) {
+              continue;
+            }
+          } catch (error) {
+            continue;
+          }
+          records.push({
+            key: SourceParser.stringOf(map, 'key'),
+            url: url,
+            file: file,
+            name: SourceParser.stringOf(map, 'name'),
+            kind: SourceParser.stringOf(map, 'kind') || 'video',
+            size: Number(SourceParser.stringOf(map, 'size')) || 0,
+            createdAt: Number(SourceParser.stringOf(map, 'createdAt')) || 0
+          });
+        }
+        this.cachedMedia = records;
+      }
+    } catch (error) {
+      this.cachedMedia = [];
+    }
     this.autoRefresh();
     this.restoreLiveChannels();
   }
@@ -300,6 +355,11 @@ struct Index {
   private closeDetail(): void {
     this.recordHistory();
     this.selectionVersion++;
+    this.cacheVersion++;
+    this.cacheDownloading = false;
+    this.cacheProgress = 0;
+    this.cacheMessage = '';
+    this.forceRemote = false;
     this.pendingSeekPosition = 0;
     this.showDetail = false;
     this.playUrl = '';
@@ -813,6 +873,11 @@ struct Index {
       return;
     }
     this.recordHistory();
+    this.cacheVersion++;
+    this.cacheDownloading = false;
+    this.cacheProgress = 0;
+    this.cacheMessage = '';
+    this.forceRemote = false;
     this.currentEpisode = index;
     this.playUrl = this.episodes[index].url;
     this.playbackTime = position;
@@ -824,6 +889,11 @@ struct Index {
 
   private async selectVideo(item: VideoItem, resumePosition: number = 0, resumeEpisode: number = -1): Promise<void> {
     const selectionVersion = ++this.selectionVersion;
+    this.cacheVersion++;
+    this.cacheDownloading = false;
+    this.cacheProgress = 0;
+    this.cacheMessage = '';
+    this.forceRemote = false;
     let targetPosition = resumePosition;
     let targetEpisode = resumeEpisode;
     if (targetPosition <= 0 && targetEpisode < 0) {
@@ -870,6 +940,264 @@ struct Index {
       this.playUrl = this.episodes[this.currentEpisode].url;
     } else if (this.detailError.length === 0) {
       this.detailError = this.tab === 1 ? '直播地址暂不可用' : '未找到可播放剧集，请返回切换其他线路';
+    }
+  }
+
+  private effectivePlayUrl(): string {
+    if (!this.forceRemote && this.playUrl.length > 0) {
+      const cached = this.cachedMedia.find((item: MediaCacheItem) => item.url === this.playUrl);
+      if (cached) {
+        return 'file://' + cached.file;
+      }
+    }
+    return this.playUrl;
+  }
+
+  private isCurrentCached(): boolean {
+    return this.playUrl.length > 0 && this.cachedMedia.some((item: MediaCacheItem) => item.url === this.playUrl);
+  }
+
+  private cacheButtonLabel(): string {
+    if (this.cacheDownloading) {
+      return '缓存中 ' + this.cacheProgress.toString() + '%';
+    }
+    if (this.isCurrentCached()) {
+      return '已缓存 · 本地播放';
+    }
+    return '缓存本集到本机';
+  }
+
+  private cacheKey(url: string): string {
+    let first = 5381;
+    let second = 52711;
+    for (let index = 0; index < url.length; index++) {
+      const code = url.charCodeAt(index);
+      first = (first * 33 + code) % 2147483647;
+      second = (second * 131 + code + index) % 2147483647;
+    }
+    return first.toString(36) + '_' + second.toString(36) + '_' + url.length.toString(36);
+  }
+
+  private mediaRoot(): string {
+    return (this.appContext?.filesDir ?? '') + '/media_cache';
+  }
+
+  private videoExtension(path: string): string {
+    const extensions: string[] = ['.mp4', '.mkv', '.webm', '.mov', '.flv', '.m4v', '.avi', '.ts'];
+    for (const extension of extensions) {
+      if (path.endsWith(extension)) {
+        return extension;
+      }
+    }
+    return '.mp4';
+  }
+
+  private writeTextFile(path: string, text: string): void {
+    const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, text);
+    } finally {
+      fs.closeSync(file);
+    }
+  }
+
+  private directorySize(directory: string): number {
+    let total = 0;
+    try {
+      for (const name of fs.listFileSync(directory)) {
+        try {
+          total += fs.statSync(directory + '/' + name).size;
+        } catch (error) {
+        }
+      }
+    } catch (error) {
+    }
+    return total;
+  }
+
+  private downloadMedia(url: string, filePath: string, reportProgress: boolean): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const context = this.appContext;
+      if (!context) {
+        reject(new Error('应用存储上下文不可用'));
+        return;
+      }
+      const temporary = filePath + '.download';
+      try {
+        if (fs.accessSync(temporary)) {
+          fs.unlinkSync(temporary);
+        }
+      } catch (error) {
+      }
+      request.downloadFile(context, {
+        url: url,
+        filePath: temporary,
+        enableMetered: true,
+        enableRoaming: true,
+        background: false,
+        title: '观星视频缓存'
+      }).then((task) => {
+        task.on('progress', (received: number, total: number) => {
+          if (reportProgress && total > 0) {
+            this.cacheProgress = Math.max(0, Math.min(99, Math.floor(received * 100 / total)));
+            this.cacheMessage = '正在下载视频 ' + this.cacheProgress.toString() + '%';
+          }
+        });
+        task.on('complete', () => {
+          try {
+            if (fs.accessSync(filePath)) {
+              fs.unlinkSync(filePath);
+            }
+            fs.renameSync(temporary, filePath);
+            resolve();
+          } catch (error) {
+            reject(new Error(String(error)));
+          }
+        });
+        task.on('fail', (code: number) => {
+          reject(new Error('下载任务失败（' + code.toString() + '）'));
+        });
+      }).catch((error) => {
+        reject(new Error(String(error)));
+      });
+    });
+  }
+
+  private async cacheHls(url: string, directory: string, depth: number, version: number): Promise<string> {
+    const source = await this.fetchText(url);
+    const lines = source.replace(/\r/g, '').split('\n');
+    let variant = '';
+    for (let index = 0; index < lines.length; index++) {
+      if (lines[index].trim().startsWith('#EXT-X-STREAM-INF')) {
+        for (let next = index + 1; next < lines.length; next++) {
+          const candidate = lines[next].trim();
+          if (candidate.length > 0 && !candidate.startsWith('#')) {
+            variant = candidate;
+            break;
+          }
+        }
+        if (variant.length > 0) {
+          break;
+        }
+      }
+    }
+    if (variant.length > 0) {
+      if (depth >= 2) {
+        throw new Error('HLS 嵌套层级超出限制');
+      }
+      return this.cacheHls(SourceParser.resolveUrl(url, variant), directory, depth + 1, version);
+    }
+    let total = 0;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (line.length > 0 && !line.startsWith('#')) {
+        total++;
+      }
+    }
+    if (total === 0) {
+      throw new Error('播放列表中没有可缓存的视频片段');
+    }
+    const output: string[] = [];
+    let segmentIndex = 0;
+    let resourceIndex = 0;
+    let completed = 0;
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (line.length === 0) {
+        output.push('');
+        continue;
+      }
+      if (line.startsWith('#')) {
+        if (line.startsWith('#EXT-X-KEY') || line.startsWith('#EXT-X-MAP')) {
+          const match = line.match(/URI="([^"]+)"/);
+          if (match) {
+            const extension = line.startsWith('#EXT-X-MAP') ? '.mp4' : '.key';
+            const local = directory + '/resource_' + resourceIndex.toString() + extension;
+            resourceIndex++;
+            if (version === this.cacheVersion) {
+              this.cacheMessage = '正在缓存密钥或初始化片段';
+            }
+            await this.downloadMedia(SourceParser.resolveUrl(url, match[1]), local, false);
+            output.push(line.replace(match[0], 'URI="file://' + local + '"'));
+            continue;
+          }
+        }
+        output.push(line);
+        continue;
+      }
+      const local = directory + '/segment_' + segmentIndex.toString() + '.ts';
+      segmentIndex++;
+      if (version === this.cacheVersion) {
+        this.cacheMessage = '正在缓存片段 ' + completed.toString() + '/' + total.toString();
+        this.cacheProgress = Math.floor(completed * 90 / total);
+      }
+      await this.downloadMedia(SourceParser.resolveUrl(url, line), local, false);
+      completed++;
+      output.push('file://' + local);
+    }
+    const playlist = directory + '/index.m3u8';
+    this.writeTextFile(playlist, output.join('\n'));
+    return playlist;
+  }
+
+  private async cacheCurrentEpisode(): Promise<void> {
+    if (this.cacheDownloading) {
+      return;
+    }
+    if (this.playUrl.length === 0 || this.selected.sourceApi.length === 0) {
+      this.cacheMessage = '直播频道不支持离线缓存';
+      return;
+    }
+    if (this.isCurrentCached()) {
+      this.forceRemote = false;
+      this.cacheMessage = '本集已缓存，可直接本地播放';
+      return;
+    }
+    if (!this.appContext) {
+      this.cacheMessage = '应用存储上下文不可用';
+      return;
+    }
+    const sourceUrl = this.playUrl;
+    const version = ++this.cacheVersion;
+    const key = this.cacheKey(sourceUrl);
+    const directory = this.mediaRoot() + '/' + key;
+    this.cacheDownloading = true;
+    this.cacheProgress = 0;
+    this.cacheMessage = '正在准备缓存...';
+    try {
+      fs.mkdirSync(directory, true);
+      const pathOnly = sourceUrl.split('?')[0].toLowerCase();
+      let file = '';
+      let kind = 'video';
+      if (pathOnly.endsWith('.m3u8')) {
+        kind = 'hls';
+        file = await this.cacheHls(sourceUrl, directory, 0, version);
+      } else {
+        file = directory + '/video' + this.videoExtension(pathOnly);
+        await this.downloadMedia(sourceUrl, file, true);
+      }
+      const item: MediaCacheItem = {
+        key: key,
+        url: sourceUrl,
+        file: file,
+        name: this.selected.name + ' · 第 ' + (this.currentEpisode + 1).toString() + '集',
+        kind: kind,
+        size: this.directorySize(directory),
+        createdAt: Date.now()
+      };
+      this.cachedMedia = [item].concat(this.cachedMedia.filter((existing: MediaCacheItem) => existing.url !== sourceUrl));
+      this.savePreference('mediaCacheIndex', JSON.stringify(this.cachedMedia));
+      if (version === this.cacheVersion) {
+        this.cacheDownloading = false;
+        this.cacheProgress = 100;
+        this.cacheMessage = kind === 'hls' ? 'HLS 播放列表、密钥及全部分片已缓存到本机' : '视频文件已缓存到本机';
+        this.forceRemote = false;
+      }
+    } catch (error) {
+      if (version === this.cacheVersion) {
+        this.cacheDownloading = false;
+        this.cacheMessage = '缓存失败：' + String(error);
+      }
     }
   }
 
@@ -1105,6 +1433,9 @@ struct Index {
                 .fontColor('#8D95A8');
               Text('内置目录版本 ' + BuiltinCatalog.version + ' · 清单核验日期 ' + BuiltinCatalog.verifiedDate)
                 .fontSize(12).fontColor('#697386');
+              Text('本机视频缓存 ' + this.cachedMedia.length.toString() + ' 集 · ' +
+                (this.cachedMedia.reduce((sum: number, item: MediaCacheItem) => sum + item.size, 0) / 1048576).toFixed(1) + ' MB')
+                .fontSize(12).fontColor('#8D95A8');
             }
             Text(this.status).fontSize(12).fontColor('#697386').padding(8);
           }
@@ -1140,7 +1471,7 @@ struct Index {
               .backgroundColor(this.isFavoriteSelected() ? '#48252B' : '#202633').onClick(() => this.toggleFavorite());
           }.width('100%');
           if (this.playUrl.length > 0) {
-            Video({ src: this.playUrl, controller: this.controller })
+            Video({ src: this.effectivePlayUrl(), controller: this.controller })
               .width('100%')
               .height(230)
               .autoPlay(true)
@@ -1179,7 +1510,12 @@ struct Index {
                 this.recordHistory();
               })
               .onError(() => {
-                this.playError = '视频无法播放，请尝试切换其他线路或剧集';
+                if (!this.forceRemote && this.isCurrentCached()) {
+                  this.forceRemote = true;
+                  this.playError = '本地缓存暂不可播放，正在切回在线线路';
+                } else {
+                  this.playError = '视频无法播放，请尝试切换其他线路或剧集';
+                }
               });
             Row({ space: 10 }) {
               Text(this.formatTime(this.playbackTime) + ' / ' + this.formatTime(this.playbackDuration))
@@ -1192,6 +1528,17 @@ struct Index {
                 .onClick(() => this.switchEpisode(this.currentEpisode + 1, 0));
               Button('全屏').type(ButtonType.Normal).fontSize(13).backgroundColor('#635BFF')
                 .onClick(() => this.controller.requestFullscreen(true));
+            }.width('100%');
+            Row({ space: 10 }) {
+              Button(this.cacheButtonLabel())
+                .type(ButtonType.Normal)
+                .fontSize(13)
+                .backgroundColor(this.isCurrentCached() ? '#1E4D3A' : '#202633')
+                .enabled(!this.cacheDownloading && this.playUrl.length > 0 && this.selected.sourceApi.length > 0)
+                .onClick(() => this.cacheCurrentEpisode());
+              if (this.cacheMessage.length > 0) {
+                Text(this.cacheMessage).fontSize(12).fontColor('#8D95A8').layoutWeight(1).maxLines(2);
+              }
             }.width('100%');
             if (this.playError.length > 0) {
               Text(this.playError).fontSize(13).fontColor('#F0A8A8');

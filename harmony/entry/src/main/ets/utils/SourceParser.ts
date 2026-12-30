@@ -59,7 +59,7 @@ export class SourceParser {
     }
   }
 
-  private static resolveUrl(origin: string, rawUrl: string): string {
+  static resolveUrl(origin: string, rawUrl: string): string {
     let value = rawUrl.trim().replace(/&amp;/g, '&').replace(/&#38;/g, '&');
     if (value.includes('|||')) {
       value = value.substring(value.lastIndexOf('|||') + 3).trim();
