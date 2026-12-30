@@ -1202,8 +1202,15 @@ struct Index {
         this.forceRemote = false;
       }
     } catch (error) {
+      try {
+        if (fs.accessSync(directory)) {
+          fs.rmdirSync(directory);
+        }
+      } catch (cleanupError) {
+      }
       if (version === this.cacheVersion) {
         this.cacheDownloading = false;
+        this.cacheProgress = 0;
         this.cacheMessage = '缓存失败：' + String(error);
       }
     }

@@ -171,3 +171,10 @@ test('assigns TXT live groups from genre markers', () => {
   assert.equal(channels[0].remarks, '央视');
   assert.equal(channels[1].remarks, '卫视');
 });
+
+test('resolves HLS child playlists, keys and segments relative to signed parent URLs', () => {
+  assert.equal(SourceParser.resolveUrl('https://cdn.example/a/b/master.m3u8?token=1', 'low/index.m3u8'), 'https://cdn.example/a/b/low/index.m3u8');
+  assert.equal(SourceParser.resolveUrl('https://cdn.example/a/b/index.m3u8?token=1', '../seg/1.ts'), 'https://cdn.example/a/seg/1.ts');
+  assert.equal(SourceParser.resolveUrl('https://cdn.example/a/b/index.m3u8?token=1', '/key.bin'), 'https://cdn.example/key.bin');
+  assert.equal(SourceParser.resolveUrl('https://cdn.example/a/b/index.m3u8?token=1', '//other.example/seg.ts'), 'https://other.example/seg.ts');
+});
