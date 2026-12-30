@@ -1,10 +1,19 @@
 import { http } from '@kit.NetworkKit';
 import { preferences } from '@kit.ArkData';
 import { SourceParser, SourceSite, VideoItem, EpisodeItem, ParsedRepository } from '../utils/SourceParser';
+import { BuiltinCatalog, BuiltinLiveSource } from '../utils/BuiltinCatalog';
 
 interface CategoryItem {
   id: string;
   name: string;
+}
+
+interface HistoryRecord {
+  video: VideoItem;
+  episodeIndex: number;
+  position: number;
+  duration: number;
+  updatedAt: number;
 }
 
 @Entry
@@ -26,7 +35,25 @@ struct Index {
   @State private categories: CategoryItem[] = [];
   @State private videos: VideoItem[] = [];
   @State private liveChannels: VideoItem[] = [];
+  @State private liveRepositories: string[] = [];
+  @State private activeLiveUrl: string = '';
+  @State private liveKeyword: string = '';
+  @State private liveLoading: boolean = false;
   @State private favorites: VideoItem[] = [];
+  @State private history: HistoryRecord[] = [];
+  @State private searchMode: boolean = false;
+  @State private searchSummary: string = '';
+  @State private playbackTime: number = 0;
+  @State private playbackDuration: number = 0;
+  @State private currentEpisode: number = 0;
+  private controller: VideoController = new VideoController();
+  private pendingSeekPosition: number = 0;
+  private lastHistorySaveAt: number = 0;
+  private historyVersion: number = 0;
+  private searchVersion: number = 0;
+  private searchCompleted: number = 0;
+  private searchTotal: number = 0;
+  private searchSourcesFound: number = 0;
   @State private showDetail: boolean = false;
   @State private selected: VideoItem = { id: '', name: '', pic: '', remarks: '', playUrl: '', sourceApi: '' };
   @State private episodes: EpisodeItem[] = [];
@@ -95,6 +122,10 @@ struct Index {
     const savedLives = this.readPreference('liveRepositories', '[]');
     const savedVideos = this.readPreference('cachedVideos', '[]');
     const savedCategories = this.readPreference('cachedCategories', '[]');
+    const savedHistory = this.readPreference('history', '[]');
+    const cachedLive = this.readPreference('cachedLiveChannels', '[]');
+    this.sites = BuiltinCatalog.vod();
+    this.liveRepositories = BuiltinCatalog.live().map((item: BuiltinLiveSource) => item.url);
     if (savedRepositories.length > 0) {
       try {
         const parsed = JSON.parse(savedRepositories) as Object;
@@ -131,22 +162,23 @@ struct Index {
         for (const value of parsed as Object[]) {
           const map = value as Record<string, Object>;
           const api = SourceParser.stringOf(map, 'api');
-          if (SourceParser.isHttpUrl(api)) {
+          if (SourceParser.isHttpUrl(api) && !this.sites.some((site: SourceSite) => site.api === api)) {
             this.sites.push({ name: SourceParser.stringOf(map, 'name') || SourceParser.hostOf(api), api: api });
           }
         }
       }
-      const savedApi = this.readPreference('currentApi', '');
-      if (this.sites.some((site: SourceSite) => site.api === savedApi)) {
-        this.currentApi = savedApi;
-        for (const favorite of this.favorites) {
-          if (favorite.sourceApi.length === 0) {
-            favorite.sourceApi = savedApi;
-          }
-        }
-      }
     } catch (error) {
-      this.sites = [];
+    }
+    const savedApi = this.readPreference('currentApi', '');
+    if (this.sites.some((site: SourceSite) => site.api === savedApi)) {
+      this.currentApi = savedApi;
+    } else if (this.sites.length > 0) {
+      this.currentApi = this.sites[0].api;
+    }
+    for (const favorite of this.favorites) {
+      if (favorite.sourceApi.length === 0 && this.currentApi.length > 0) {
+        favorite.sourceApi = this.currentApi;
+      }
     }
     try {
       const parsed = JSON.parse(savedVideos) as Object;
@@ -182,10 +214,66 @@ struct Index {
     } catch (error) {
       this.categories = [];
     }
-    this.autoRefresh();
-    if (savedLives.length > 0) {
-      this.restoreLiveChannels(savedLives);
+    try {
+      const parsed = JSON.parse(savedHistory) as Object;
+      if (Array.isArray(parsed)) {
+        const records: HistoryRecord[] = [];
+        for (const value of parsed as Object[]) {
+          const map = value as Record<string, Object>;
+          const videoValue = map['video'];
+          if (videoValue === undefined || videoValue === null) {
+            continue;
+          }
+          const videoMap = videoValue as Record<string, Object>;
+          const sourceApi = SourceParser.stringOf(videoMap, 'sourceApi') || this.currentApi;
+          const video = SourceParser.videoOf(videoValue, sourceApi);
+          const record: HistoryRecord = {
+            video: video,
+            episodeIndex: Math.max(0, Number(SourceParser.stringOf(map, 'episodeIndex')) || 0),
+            position: Math.max(0, Number(SourceParser.stringOf(map, 'position')) || 0),
+            duration: Math.max(0, Number(SourceParser.stringOf(map, 'duration')) || 0),
+            updatedAt: Number(SourceParser.stringOf(map, 'updatedAt')) || 0
+          };
+          if (video.id.length > 0 && !records.some((item: HistoryRecord) => SourceParser.videoIdentity(item.video) === SourceParser.videoIdentity(video))) {
+            records.push(record);
+          }
+        }
+        records.sort((first: HistoryRecord, second: HistoryRecord) => second.updatedAt - first.updatedAt);
+        this.history = records.slice(0, 30);
+      }
+    } catch (error) {
+      this.history = [];
     }
+    if (savedLives.length > 0) {
+      try {
+        const parsed = JSON.parse(savedLives) as Object;
+        if (Array.isArray(parsed)) {
+          for (const value of parsed as Object[]) {
+            if (typeof value === 'string' && SourceParser.isHttpUrl(value) && !this.liveRepositories.includes(value)) {
+              this.liveRepositories.push(value);
+            }
+          }
+        }
+      } catch (error) {
+      }
+    }
+    try {
+      const parsed = JSON.parse(cachedLive) as Object;
+      if (Array.isArray(parsed)) {
+        const cachedChannels: VideoItem[] = [];
+        for (const value of parsed as Object[]) {
+          const video = SourceParser.videoOf(value, '');
+          if (video.id.length > 0) {
+            cachedChannels.push(video);
+          }
+        }
+        this.liveChannels = cachedChannels;
+      }
+    } catch (error) {
+      this.liveChannels = [];
+    }
+    this.autoRefresh();
+    this.restoreLiveChannels();
   }
 
   private autoRefresh(): void {
@@ -210,25 +298,37 @@ struct Index {
   }
 
   private closeDetail(): void {
+    this.recordHistory();
     this.selectionVersion++;
+    this.pendingSeekPosition = 0;
     this.showDetail = false;
     this.playUrl = '';
     this.episodes = [];
+    this.playbackTime = 0;
+    this.playbackDuration = 0;
+    this.currentEpisode = 0;
     this.detailError = '';
     this.playError = '';
   }
 
-  private async restoreLiveChannels(savedLives: string): Promise<void> {
-    try {
-      const parsed = JSON.parse(savedLives) as Object;
-      if (Array.isArray(parsed)) {
-        for (const value of parsed as Object[]) {
-          if (typeof value === 'string' && await this.loadLive(value)) {
-            return;
-          }
-        }
+  private async restoreLiveChannels(): Promise<void> {
+    const saved = this.readPreference('currentLiveUrl', '');
+    if (SourceParser.isHttpUrl(saved)) {
+      this.activeLiveUrl = saved;
+    }
+    const candidates: string[] = [];
+    if (this.activeLiveUrl.length > 0) {
+      candidates.push(this.activeLiveUrl);
+    }
+    for (const url of this.liveRepositories) {
+      if (!candidates.includes(url)) {
+        candidates.push(url);
       }
-    } catch (error) {
+    }
+    for (const url of candidates.slice(0, 12)) {
+      if (await this.loadLive(url)) {
+        return;
+      }
     }
   }
 
@@ -282,6 +382,9 @@ struct Index {
     this.refreshInProgress = true;
     this.lastAutoRefreshAt = Date.now();
     this.homeVersion++;
+    this.searchVersion++;
+    this.searchMode = false;
+    this.searchSummary = '';
     this.loading = true;
     this.status = '正在自动更新仓库与影视源';
     const collected: SourceSite[] = [];
@@ -320,10 +423,24 @@ struct Index {
         } catch (error) {
         }
       }
-      if (collected.length > 0) {
-        this.sites = collected;
-        this.savePreference('sites', JSON.stringify(collected));
+      const mergedSites: SourceSite[] = [];
+      for (const site of this.sites) {
+        if (!mergedSites.some((item: SourceSite) => item.api === site.api)) {
+          mergedSites.push(site);
+        }
       }
+      for (const site of BuiltinCatalog.vod()) {
+        if (!mergedSites.some((item: SourceSite) => item.api === site.api)) {
+          mergedSites.push(site);
+        }
+      }
+      for (const site of collected) {
+        if (!mergedSites.some((item: SourceSite) => item.api === site.api)) {
+          mergedSites.push(site);
+        }
+      }
+      this.sites = mergedSites;
+      this.savePreference('sites', JSON.stringify(mergedSites));
       if (this.sites.length > 0) {
         let loaded = false;
         const candidates: SourceSite[] = [];
@@ -361,9 +478,30 @@ struct Index {
         this.hasMore = previousHasMore;
         this.status = this.videos.length > 0 ? '线路暂时不可用，已显示上次内容' : '未读取到线路，请检查网络或更换仓库';
       }
-      if (collectedLives.length > 0) {
-        this.savePreference('liveRepositories', JSON.stringify(collectedLives));
-        for (const liveUrl of collectedLives.slice(0, 4)) {
+      const mergedLives: string[] = [];
+      for (const item of BuiltinCatalog.live()) {
+        if (!mergedLives.includes(item.url)) {
+          mergedLives.push(item.url);
+        }
+      }
+      for (const liveUrl of this.liveRepositories.concat(collectedLives)) {
+        if (!mergedLives.includes(liveUrl)) {
+          mergedLives.push(liveUrl);
+        }
+      }
+      this.liveRepositories = mergedLives;
+      this.savePreference('liveRepositories', JSON.stringify(mergedLives));
+      if (mergedLives.length > 0) {
+        const candidates: string[] = [];
+        if (this.activeLiveUrl.length > 0 && mergedLives.includes(this.activeLiveUrl)) {
+          candidates.push(this.activeLiveUrl);
+        }
+        for (const liveUrl of mergedLives) {
+          if (!candidates.includes(liveUrl)) {
+            candidates.push(liveUrl);
+          }
+        }
+        for (const liveUrl of candidates.slice(0, 8)) {
           if (await this.loadLive(liveUrl)) {
             break;
           }
@@ -393,6 +531,9 @@ struct Index {
     }
     const api = this.currentApi;
     const requestVersion = ++this.homeVersion;
+    this.searchVersion++;
+    this.searchMode = false;
+    this.searchSummary = '';
     const targetPage = page < 1 ? 1 : Math.floor(page);
     this.loading = true;
     if (!append) {
@@ -491,31 +632,218 @@ struct Index {
     this.loadHome(this.activeCategory, this.keyword, false, this.pageNumber + 1, true);
   }
 
+  private searchAll(): void {
+    const term = this.keyword.trim();
+    if (term.length === 0) {
+      this.status = '请输入搜索关键词';
+      return;
+    }
+    if (this.refreshInProgress) {
+      this.status = '资源正在更新，请稍后再搜索';
+      return;
+    }
+    const candidates: SourceSite[] = [];
+    const currentSite = this.sites.find((site: SourceSite) => site.api === this.currentApi);
+    if (currentSite) {
+      candidates.push(currentSite);
+    }
+    for (const site of this.sites) {
+      if (!candidates.some((item: SourceSite) => item.api === site.api)) {
+        candidates.push(site);
+      }
+    }
+    const selected = candidates.slice(0, 12);
+    if (selected.length === 0) {
+      this.status = '没有可搜索的影视线路';
+      return;
+    }
+    this.homeVersion++;
+    const version = ++this.searchVersion;
+    this.searchMode = true;
+    this.searchCompleted = 0;
+    this.searchTotal = selected.length;
+    this.searchSourcesFound = 0;
+    this.videos = [];
+    this.hasMore = false;
+    this.loading = true;
+    this.searchSummary = '正在并行搜索 ' + selected.length.toString() + ' 条线路';
+    this.status = this.searchSummary;
+    for (const site of selected) {
+      this.searchSource(site, term, version);
+    }
+  }
+
+  private async searchSource(site: SourceSite, term: string, version: number): Promise<void> {
+    try {
+      const query = 'ac=detail&wd=' + encodeURIComponent(term) + '&pg=1';
+      const root = JSON.parse(await this.fetchText(this.apiUrl(site.api, query))) as Record<string, Object>;
+      if (version !== this.searchVersion) {
+        return;
+      }
+      const list = root['list'];
+      if (Array.isArray(list)) {
+        const mapped: VideoItem[] = (list as Object[]).map((value: Object) => {
+          const video = this.videoOf(value, site.api);
+          video.remarks = site.name + (video.remarks.length > 0 ? ' · ' + video.remarks : '');
+          return video;
+        }).filter((video: VideoItem) => video.id.length > 0);
+        if (mapped.length > 0) {
+          const merged = this.videos.slice();
+          const known = merged.map((item: VideoItem) => SourceParser.videoIdentity(item));
+          let added = 0;
+          for (const video of mapped) {
+            const key = SourceParser.videoIdentity(video);
+            if (!known.includes(key)) {
+              known.push(key);
+              merged.push(video);
+              added++;
+            }
+          }
+          if (added > 0) {
+            this.searchSourcesFound++;
+            this.videos = merged;
+          }
+        }
+      }
+    } catch (error) {
+    } finally {
+      if (version === this.searchVersion) {
+        this.searchCompleted++;
+        this.searchSummary = '已搜索 ' + this.searchCompleted.toString() + '/' + this.searchTotal.toString() +
+          ' 条线路，找到 ' + this.videos.length.toString() + ' 条内容';
+        this.status = this.searchSummary;
+        if (this.searchCompleted >= this.searchTotal) {
+          this.loading = false;
+          this.status = this.videos.length > 0 ?
+            '聚合搜索完成：' + this.searchSourcesFound.toString() + ' 条线路返回 ' + this.videos.length.toString() + ' 条内容' :
+            '没有找到匹配内容，请更换关键词或其他线路';
+          this.searchSummary = this.status;
+        }
+      }
+    }
+  }
+
   private async loadLive(url: string): Promise<boolean> {
     const requestVersion = ++this.liveVersion;
+    this.liveLoading = true;
     try {
       const text = await this.fetchText(url);
       const channels = SourceParser.parseLive(text);
       if (channels.length > 0 && requestVersion === this.liveVersion) {
         this.liveChannels = channels;
+        this.activeLiveUrl = url;
+        this.savePreference('currentLiveUrl', url);
+        this.savePreference('cachedLiveChannels', JSON.stringify(channels.slice(0, 300)));
         return true;
       }
     } catch (error) {
+    } finally {
+      if (requestVersion === this.liveVersion) {
+        this.liveLoading = false;
+      }
     }
     return false;
+  }
+
+  private liveSourceName(url: string): string {
+    const builtin = BuiltinCatalog.live().find((item: BuiltinLiveSource) => item.url === url);
+    return builtin ? builtin.name : this.hostOf(url);
+  }
+
+  private filteredLiveChannels(): VideoItem[] {
+    const term = this.liveKeyword.trim().toLowerCase();
+    if (term.length === 0) {
+      return this.liveChannels;
+    }
+    return this.liveChannels.filter((item: VideoItem) =>
+      item.name.toLowerCase().includes(term) || item.remarks.toLowerCase().includes(term));
   }
 
   private parseEpisodes(raw: string): EpisodeItem[] {
     return SourceParser.parseEpisodes(raw);
   }
 
-  private async selectVideo(item: VideoItem): Promise<void> {
+  private recordHistory(): void {
+    if (!this.showDetail || this.selected.id.length === 0 || this.episodes.length === 0) {
+      return;
+    }
+    const snapshot: VideoItem = {
+      id: this.selected.id,
+      name: this.selected.name,
+      pic: this.selected.pic,
+      remarks: this.selected.remarks,
+      playUrl: '',
+      sourceApi: this.selected.sourceApi
+    };
+    const key = SourceParser.videoIdentity(snapshot);
+    const record: HistoryRecord = {
+      video: snapshot,
+      episodeIndex: this.currentEpisode,
+      position: this.playbackTime,
+      duration: this.playbackDuration,
+      updatedAt: Date.now()
+    };
+    const rest = this.history.filter((item: HistoryRecord) => SourceParser.videoIdentity(item.video) !== key);
+    this.history = [record].concat(rest).slice(0, 30);
+    this.lastHistorySaveAt = record.updatedAt;
+    this.savePreference('history', JSON.stringify(this.history));
+  }
+
+  private resumeHistory(item: VideoItem): void {
+    const key = SourceParser.videoIdentity(item);
+    const saved = this.history.find((record: HistoryRecord) => SourceParser.videoIdentity(record.video) === key);
+    if (saved) {
+      this.selectVideo(saved.video, saved.position, saved.episodeIndex);
+    } else {
+      this.selectVideo(item);
+    }
+  }
+
+  private formatTime(seconds: number): string {
+    const safe = seconds > 0 && seconds < 864000 ? Math.floor(seconds) : 0;
+    const hours = Math.floor(safe / 3600);
+    const minutes = Math.floor((safe % 3600) / 60);
+    const remain = safe % 60;
+    const tail = minutes.toString().padStart(2, '0') + ':' + remain.toString().padStart(2, '0');
+    return hours > 0 ? hours.toString() + ':' + tail : tail;
+  }
+
+  private switchEpisode(index: number, position: number = 0): void {
+    if (index < 0 || index >= this.episodes.length) {
+      return;
+    }
+    this.recordHistory();
+    this.currentEpisode = index;
+    this.playUrl = this.episodes[index].url;
+    this.playbackTime = position;
+    this.playbackDuration = 0;
+    this.pendingSeekPosition = position;
+    this.playError = '';
+    this.detailError = '';
+  }
+
+  private async selectVideo(item: VideoItem, resumePosition: number = 0, resumeEpisode: number = -1): Promise<void> {
     const selectionVersion = ++this.selectionVersion;
+    let targetPosition = resumePosition;
+    let targetEpisode = resumeEpisode;
+    if (targetPosition <= 0 && targetEpisode < 0) {
+      const key = SourceParser.videoIdentity(item);
+      const saved = this.history.find((record: HistoryRecord) => SourceParser.videoIdentity(record.video) === key);
+      if (saved) {
+        targetPosition = saved.duration > 0 && saved.position >= saved.duration - 3 ? 0 : saved.position;
+        targetEpisode = saved.episodeIndex;
+      }
+    }
     this.selected = item;
     this.showDetail = true;
     this.playUrl = '';
     this.detailError = '';
     this.playError = '';
+    this.playbackTime = targetPosition > 0 ? targetPosition : 0;
+    this.playbackDuration = 0;
+    this.currentEpisode = 0;
+    this.pendingSeekPosition = 0;
+    this.lastHistorySaveAt = 0;
     this.episodes = this.parseEpisodes(item.playUrl);
     const detailApi = item.sourceApi || this.currentApi;
     if (this.episodes.length === 0 && this.tab !== 1 && detailApi.length > 0) {
@@ -537,7 +865,9 @@ struct Index {
       }
     }
     if (this.episodes.length > 0) {
-      this.playUrl = this.episodes[0].url;
+      this.currentEpisode = targetEpisode >= 0 && targetEpisode < this.episodes.length ? targetEpisode : 0;
+      this.pendingSeekPosition = targetPosition > 0 ? targetPosition : 0;
+      this.playUrl = this.episodes[this.currentEpisode].url;
     } else if (this.detailError.length === 0) {
       this.detailError = this.tab === 1 ? '直播地址暂不可用' : '未找到可播放剧集，请返回切换其他线路';
     }
@@ -647,15 +977,15 @@ struct Index {
           Column({ space: 12 }) {
             if (this.tab === 0) {
               Row({ space: 8 }) {
-                TextInput({ placeholder: '搜索影片', text: this.keyword })
+                TextInput({ placeholder: '搜索影片（同时检索多个线路）', text: this.keyword })
                   .layoutWeight(1)
                   .height(44)
                   .fontColor(Color.White)
                   .placeholderColor('#8D95A8')
                   .backgroundColor('#202633')
                   .onChange((value: string) => this.keyword = value)
-                  .onSubmit(() => this.loadHome('', this.keyword));
-                Button('搜索').type(ButtonType.Normal).backgroundColor('#635BFF').onClick(() => this.loadHome('', this.keyword));
+                  .onSubmit(() => this.searchAll());
+                Button(this.loading ? '搜索中' : '聚合搜索').type(ButtonType.Normal).backgroundColor('#635BFF').onClick(() => this.searchAll());
               }
               Scroll() {
                 Row({ space: 8 }) {
@@ -695,12 +1025,71 @@ struct Index {
               }
             } else if (this.tab === 1) {
               Text('直播频道').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White);
+              TextInput({ placeholder: '搜索频道或分组', text: this.liveKeyword })
+                .height(42)
+                .fontColor(Color.White)
+                .placeholderColor('#8D95A8')
+                .backgroundColor('#202633')
+                .onChange((value: string) => this.liveKeyword = value);
+              Scroll() {
+                Row({ space: 8 }) {
+                  ForEach(this.liveRepositories, (url: string) => {
+                    Button(this.liveSourceName(url))
+                      .type(ButtonType.Normal)
+                      .height(34)
+                      .fontSize(12)
+                      .fontColor(this.activeLiveUrl === url ? '#FFFFFF' : '#D9DEEB')
+                      .backgroundColor(this.activeLiveUrl === url ? '#635BFF' : '#202633')
+                      .onClick(() => {
+                        if (!this.liveLoading) {
+                          this.loadLive(url);
+                        }
+                      });
+                  }, (url: string) => url);
+                }
+              }
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%');
               if (this.liveChannels.length === 0) {
-                Text('仓库包含直播源时会自动加载；也可在影视详情播放直播地址。').fontColor('#8D95A8').padding(20);
+                if (this.liveLoading) {
+                  LoadingProgress().width(36).color('#635BFF');
+                  Text('正在加载直播频道').fontColor('#8D95A8');
+                } else {
+                  Text('仓库包含直播源时会自动加载；可从上方切换 22 条内置直播列表。').fontColor('#8D95A8').padding(20);
+                }
+              } else if (this.filteredLiveChannels().length === 0) {
+                Text('没有匹配的直播频道').fontColor('#8D95A8').padding(20);
               } else {
-                this.videoRows(this.liveChannels);
+                Text('共 ' + this.filteredLiveChannels().length.toString() + ' 个频道').fontSize(12).fontColor('#8D95A8');
+                this.videoRows(this.filteredLiveChannels());
               }
             } else if (this.tab === 2) {
+              Text('观看记录').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White);
+              Text('播放进度最多每 5 秒保存一次；再次打开影片会自动从上次位置续播。')
+                .fontSize(13).fontColor('#8D95A8');
+              if (this.history.length === 0) {
+                Text('还没有观看记录。播放任意影视后，这里会保存剧集和播放进度。').fontColor('#8D95A8').padding(30);
+              } else {
+                ForEach(this.history, (record: HistoryRecord) => {
+                  Row({ space: 12 }) {
+                    if (record.video.pic.length > 0) {
+                      Image(record.video.pic).width(76).height(106).objectFit(ImageFit.Cover).borderRadius(8);
+                    }
+                    Column({ space: 6 }) {
+                      Text(record.video.name).fontSize(17).fontWeight(FontWeight.Medium).fontColor(Color.White).maxLines(2);
+                      Text('第 ' + (record.episodeIndex + 1).toString() + ' 集 · ' +
+                        this.formatTime(record.position) + ' / ' + this.formatTime(record.duration))
+                        .fontSize(13).fontColor('#A8B3C9');
+                      Text('点击继续播放').fontSize(12).fontColor('#8D95A8');
+                    }.alignItems(HorizontalAlign.Start).layoutWeight(1);
+                    Text('›').fontSize(28).fontColor('#8D95A8');
+                  }
+                  .width('100%').padding(12).backgroundColor('#171C26').borderRadius(14)
+                  .onClick(() => this.resumeHistory(record.video));
+                }, (record: HistoryRecord) => SourceParser.videoIdentity(record.video) + '#' + record.updatedAt.toString());
+              }
+            } else if (this.tab === 3) {
               Text('我的收藏').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White);
               if (this.favorites.length === 0) {
                 Text('在影片详情中点击收藏，内容会保存在本机。').fontColor('#8D95A8').padding(30);
@@ -709,46 +1098,13 @@ struct Index {
               }
             } else {
               Text('资源设置').fontSize(22).fontWeight(FontWeight.Bold).fontColor(Color.White);
-              Text('支持单仓、多仓、聚合源，以及 JSON、TXT、HTML 地址。启动和点击更新时自动刷新资源信息。')
+              Text('支持单仓、多仓、聚合源，以及 JSON、TXT、HTML 地址。已内置 ' + this.sites.length.toString() +
+                ' 条影视线路（其中 50 条为实测 CMS）及 ' + this.liveRepositories.length.toString() +
+                ' 条直播列表；启动和点击更新时自动刷新资源信息。')
                 .fontSize(14)
                 .fontColor('#8D95A8');
-              TextInput({ placeholder: '输入仓库或影视源网址', text: this.inputUrl })
-                .height(46)
-                .fontColor(Color.White)
-                .placeholderColor('#8D95A8')
-                .backgroundColor('#202633')
-                .onChange((value: string) => this.inputUrl = value);
-              Button('添加并自动更新').type(ButtonType.Normal).backgroundColor('#635BFF').onClick(() => this.addRepository());
-              ForEach(this.repositories, (repository: string) => {
-                Row({ space: 8 }) {
-                  Text(repository).fontSize(12).fontColor('#C7CEDD').layoutWeight(1).maxLines(2);
-                  Button('删除').type(ButtonType.Normal).fontSize(12).backgroundColor('#48252B').onClick(() => {
-                    this.repositories = this.repositories.filter((item: string) => item !== repository);
-                    this.savePreference('repositories', JSON.stringify(this.repositories));
-                    this.refreshRepositories();
-                  });
-                }
-                .width('100%')
-                .padding(10)
-                .backgroundColor('#171C26')
-                .borderRadius(10);
-              }, (repository: string) => repository);
-              Text('影视线路 ' + this.sites.length.toString()).fontSize(18).fontColor(Color.White).margin({ top: 12 });
-              ForEach(this.sites, (site: SourceSite) => {
-                Button(site.name + ' · ' + this.hostOf(site.api))
-                  .type(ButtonType.Normal)
-                  .width('100%')
-                  .fontSize(13)
-                  .backgroundColor(this.currentApi === site.api ? '#635BFF' : '#202633')
-                  .onClick(() => {
-                    this.currentApi = site.api;
-                    this.savePreference('currentApi', site.api);
-                    this.keyword = '';
-                    this.tab = 0;
-                    this.loadHome();
-                  });
-              }, (site: SourceSite) => site.api);
-            }
+              Text('内置目录版本 ' + BuiltinCatalog.version + ' · 清单核验日期 ' + BuiltinCatalog.verifiedDate)
+                .fontSize(12).fontColor('#697386');
             Text(this.status).fontSize(12).fontColor('#697386').padding(8);
           }
           .alignItems(HorizontalAlign.Start)
@@ -761,8 +1117,9 @@ struct Index {
         Row({ space: 6 }) {
           this.navigationButton('影视', 0);
           this.navigationButton('直播', 1);
-          this.navigationButton('收藏', 2);
-          this.navigationButton('设置', 3);
+          this.navigationButton('记录', 2);
+          this.navigationButton('收藏', 3);
+          this.navigationButton('设置', 4);
         }
         .width('100%')
         .padding(10)
@@ -782,14 +1139,62 @@ struct Index {
               .backgroundColor(this.isFavoriteSelected() ? '#48252B' : '#202633').onClick(() => this.toggleFavorite());
           }.width('100%');
           if (this.playUrl.length > 0) {
-            Video({ src: this.playUrl })
+            Video({ src: this.playUrl, controller: this.controller })
               .width('100%')
               .height(230)
               .autoPlay(true)
               .controls(true)
+              .onPrepared((event) => {
+                this.playbackDuration = event.duration > 0 ? event.duration : this.playbackDuration;
+                if (this.pendingSeekPosition > 0) {
+                  let target = this.pendingSeekPosition;
+                  if (event.duration > 0 && target >= event.duration) {
+                    target = Math.max(0, event.duration - 1);
+                  }
+                  this.controller.setCurrentTime(target);
+                  this.pendingSeekPosition = 0;
+                }
+              })
+              .onUpdate((event) => {
+                if (event.duration > 0) {
+                  this.playbackDuration = event.duration;
+                }
+                if (Math.abs(event.time - this.playbackTime) >= 1) {
+                  this.playbackTime = event.time;
+                }
+                if (Date.now() - this.lastHistorySaveAt >= 5000) {
+                  this.recordHistory();
+                }
+              })
+              .onFinish(() => {
+                if (this.currentEpisode + 1 < this.episodes.length) {
+                  this.playbackTime = this.playbackDuration;
+                  this.recordHistory();
+                  this.switchEpisode(this.currentEpisode + 1, 0);
+                } else {
+                  this.playbackTime = 0;
+                  this.recordHistory();
+                  this.status = '本集播放完成';
+                }
+              })
+              .onPause(() => {
+                this.recordHistory();
+              })
               .onError(() => {
                 this.playError = '视频无法播放，请尝试切换其他线路或剧集';
               });
+            Row({ space: 10 }) {
+              Text(this.formatTime(this.playbackTime) + ' / ' + this.formatTime(this.playbackDuration))
+                .fontSize(13).fontColor('#8D95A8').layoutWeight(1);
+              Button('上一集').type(ButtonType.Normal).fontSize(13).backgroundColor('#202633')
+                .enabled(this.currentEpisode > 0)
+                .onClick(() => this.switchEpisode(this.currentEpisode - 1, 0));
+              Button('下一集').type(ButtonType.Normal).fontSize(13).backgroundColor('#202633')
+                .enabled(this.currentEpisode + 1 < this.episodes.length)
+                .onClick(() => this.switchEpisode(this.currentEpisode + 1, 0));
+              Button('全屏').type(ButtonType.Normal).fontSize(13).backgroundColor('#635BFF')
+                .onClick(() => this.controller.requestFullscreen(true));
+            }.width('100%');
             if (this.playError.length > 0) {
               Text(this.playError).fontSize(13).fontColor('#F0A8A8');
             }

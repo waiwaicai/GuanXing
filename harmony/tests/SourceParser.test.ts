@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { SourceParser } from '../entry/src/main/ets/utils/SourceParser.ts';
+import { BuiltinCatalog } from '../entry/src/main/ets/utils/BuiltinCatalog.ts';
 
 const fixtures = process.env.GUANXING_RESEARCH_FIXTURES;
 
@@ -136,4 +137,37 @@ test('parses api_site collections and removes duplicate endpoints', () => {
   }), 'https://example.com/catalog.json');
   assert.deepEqual(parsed.sites, [{ name: 'first', api: 'https://example.com/api.php/provide/vod' }]);
   assert.deepEqual(parsed.repositories, []);
+});
+
+test('bundles unique verified CMS and live catalog entries', () => {
+  const vod = BuiltinCatalog.vod();
+  const live = BuiltinCatalog.live();
+  assert.equal(vod.length, 50);
+  assert.equal(live.length, 22);
+  assert.equal(new Set(vod.map((item) => item.api.toLowerCase())).size, 50);
+  assert.equal(new Set(live.map((item) => item.url)).size, 22);
+  assert.ok(vod.every((item) => SourceParser.isHttpUrl(item.api) && item.name.length > 0));
+  assert.ok(live.every((item) => SourceParser.isHttpUrl(item.url) && item.name.length > 0));
+});
+
+test('falls back to the next playable episode source', () => {
+  const episodes = SourceParser.parseEpisodes('坏线路$ftp://invalid$$$备用$https://example.com/a.m3u8#续集$https://example.com/b.m3u8');
+  assert.deepEqual(episodes, [
+    { name: '备用', url: 'https://example.com/a.m3u8' },
+    { name: '续集', url: 'https://example.com/b.m3u8' }
+  ]);
+});
+
+test('keeps M3U logos, groups and removes duplicate streams', () => {
+  const channels = SourceParser.parseLive('#EXTM3U\n#EXTINF:-1 tvg-logo="https://example.com/logo.png" group-title="央视",CCTV1\nhttps://example.com/live.m3u8\nhttps://example.com/live.m3u8\n');
+  assert.equal(channels.length, 1);
+  assert.equal(channels[0].pic, 'https://example.com/logo.png');
+  assert.equal(channels[0].remarks, '央视');
+});
+
+test('assigns TXT live groups from genre markers', () => {
+  const channels = SourceParser.parseLive('央视,#genre#\nCCTV1,https://example.com/cctv1.m3u8\n卫视,#genre#\n湖南卫视,https://example.com/hunan.m3u8');
+  assert.equal(channels.length, 2);
+  assert.equal(channels[0].remarks, '央视');
+  assert.equal(channels[1].remarks, '卫视');
 });

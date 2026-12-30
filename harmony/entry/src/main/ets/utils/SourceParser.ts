@@ -418,15 +418,20 @@ export class SourceParser {
 
   static parseEpisodes(raw: string): EpisodeItem[] {
     const result: EpisodeItem[] = [];
-    const firstSource = raw.split('$$$')[0];
-    for (const item of firstSource.split('#')) {
-      const clean = item.trim();
-      const separator = clean.lastIndexOf('$');
-      const name = separator > 0 ? clean.substring(0, separator).trim() : '播放';
-      const rawUrl = separator > 0 ? clean.substring(separator + 1).trim() : clean;
-      const url = rawUrl.startsWith('//') ? 'https:' + rawUrl : rawUrl;
-      if (this.isHttpUrl(url)) {
-        result.push({ name: name.length > 0 ? name : '第 ' + (result.length + 1).toString() + ' 集', url: url });
+    for (const source of raw.split('$$$')) {
+      const before = result.length;
+      for (const item of source.split('#')) {
+        const clean = item.trim();
+        const separator = clean.lastIndexOf('$');
+        const name = separator > 0 ? clean.substring(0, separator).trim() : '播放';
+        const rawUrl = separator > 0 ? clean.substring(separator + 1).trim() : clean;
+        const url = rawUrl.startsWith('//') ? 'https:' + rawUrl : rawUrl;
+        if (this.isHttpUrl(url)) {
+          result.push({ name: name.length > 0 ? name : '第 ' + (result.length + 1).toString() + ' 集', url: url });
+        }
+      }
+      if (result.length > before) {
+        break;
       }
     }
     return result;
@@ -485,21 +490,30 @@ export class SourceParser {
     if (trimmed.toUpperCase().includes('#EXTM3U') || trimmed.toUpperCase().includes('#EXTINF')) {
       const lines = trimmed.split(/\r?\n/);
       let name = '';
+      let logo = '';
+      let group = '';
       for (const rawLine of lines) {
         const line = rawLine.trim();
         if (line.toUpperCase().startsWith('#EXTINF')) {
-          const parts = line.split(',');
-          name = parts[parts.length - 1].trim();
+          const comma = line.lastIndexOf(',');
+          const attributes = comma > 0 ? line.substring(0, comma) : line;
+          name = comma > 0 ? line.substring(comma + 1).trim() : '';
+          const logoMatch = attributes.match(/tvg-logo=["']([^"']*)["']/i);
+          const groupMatch = attributes.match(/group-title=["']([^"']*)["']/i);
+          logo = logoMatch ? logoMatch[1] : '';
+          group = groupMatch ? groupMatch[1] : '';
           continue;
         }
         if (line.startsWith('#') || line.length === 0) {
           continue;
         }
         const stream = line.startsWith('//') ? 'https:' + line : line;
-        if (this.isHttpUrl(stream)) {
-          channels.push({ id: stream, name: name || stream, pic: '', remarks: '直播', playUrl: stream, sourceApi: '' });
+        if (this.isHttpUrl(stream) && !channels.some((channel: VideoItem) => channel.playUrl === stream)) {
+          channels.push({ id: stream, name: name || stream, pic: logo, remarks: group || '直播', playUrl: stream, sourceApi: '' });
         }
         name = '';
+        logo = '';
+        group = '';
       }
       return channels;
     }
@@ -511,6 +525,7 @@ export class SourceParser {
     if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
       return channels;
     }
+    let group = '直播';
     for (const rawLine of trimmed.split(/\r?\n/)) {
       const line = rawLine.trim();
       if (line.length === 0 || line.startsWith('#')) {
@@ -522,9 +537,13 @@ export class SourceParser {
       }
       const name = line.substring(0, separator).trim();
       const rawUrl = line.substring(separator + 1).trim();
+      if (rawUrl.toLowerCase() === '#genre#') {
+        group = name.length > 0 ? name : '直播';
+        continue;
+      }
       const stream = rawUrl.startsWith('//') ? 'https:' + rawUrl : rawUrl;
       if (this.isHttpUrl(stream) && !channels.some((channel: VideoItem) => channel.playUrl === stream)) {
-        channels.push({ id: stream, name: name, pic: '', remarks: '直播', playUrl: stream, sourceApi: '' });
+        channels.push({ id: stream, name: name, pic: '', remarks: group, playUrl: stream, sourceApi: '' });
       }
     }
     return channels;
