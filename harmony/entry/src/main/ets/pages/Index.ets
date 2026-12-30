@@ -993,11 +993,19 @@ struct Index {
   }
 
   private writeTextFile(path: string, text: string): void {
-    const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
+    let file: fs.File | undefined;
     try {
+      file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
       fs.writeSync(file.fd, text);
+    } catch (error) {
+      throw new Error('写入缓存播放列表失败：' + String(error));
     } finally {
-      fs.closeSync(file);
+      if (file) {
+        try {
+          fs.closeSync(file);
+        } catch (error) {
+        }
+      }
     }
   }
 
@@ -1057,7 +1065,7 @@ struct Index {
         task.on('fail', (code: number) => {
           reject(new Error('下载任务失败（' + code.toString() + '）'));
         });
-      }).catch((error) => {
+      }).catch((error: Error) => {
         reject(new Error(String(error)));
       });
     });
