@@ -1105,6 +1105,7 @@ struct Index {
                 .fontColor('#8D95A8');
               Text('内置目录版本 ' + BuiltinCatalog.version + ' · 清单核验日期 ' + BuiltinCatalog.verifiedDate)
                 .fontSize(12).fontColor('#697386');
+            }
             Text(this.status).fontSize(12).fontColor('#697386').padding(8);
           }
           .alignItems(HorizontalAlign.Start)
@@ -1156,9 +1157,6 @@ struct Index {
                 }
               })
               .onUpdate((event) => {
-                if (event.duration > 0) {
-                  this.playbackDuration = event.duration;
-                }
                 if (Math.abs(event.time - this.playbackTime) >= 1) {
                   this.playbackTime = event.time;
                 }
