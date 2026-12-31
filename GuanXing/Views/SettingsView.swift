@@ -6,7 +6,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
     @State private var showResetConfirm = false
-    @State private var showPrivateInterface = false
 
     var body: some View {
         ScrollView {
@@ -22,18 +21,6 @@ struct SettingsView: View {
             .padding(.bottom, 36)
         }
         .scrollIndicators(.hidden)
-        .fullScreenCover(isPresented: $showPrivateInterface, onDismiss: {
-            // 隐私页关闭即隐藏；丢弃路由与播放器，下一次打开不恢复上次内容。
-            app.isIsolated = false
-            router.settingsPath = NavigationPath()
-        }) {
-            NavigationStack { PrivateInterfaceView() }
-                .environment(app)
-                .environment(router)
-        }
-        .onChange(of: app.pendingPrivateOpen) { _, pending in
-            if pending { router.settingsPath = NavigationPath(); showPrivateInterface = true }
-        }
         .gxScreenBackground()
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("恢复全部初始设置？", isPresented: $showResetConfirm, titleVisibility: .visible) {
@@ -206,20 +193,7 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         return VStack(alignment: .leading, spacing: 12) {
-            ZStack(alignment: .topTrailing) {
-                SectionHeader(title: "关于")
-                Button { showPrivateInterface = true } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(GXTheme.secondaryText)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("更多选项")
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .frame(minHeight: 44, alignment: .topLeading)
+            SectionHeader(title: "关于")
             actionCard(
                 icon: "sparkles",
                 title: "关于观星",

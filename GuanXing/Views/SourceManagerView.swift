@@ -166,7 +166,8 @@ struct SourceManagerView: View {
 
     private var vodSourceList: some View {
         VStack(spacing: 8) {
-            if app.sources.isEmpty {
+            let visibleSources = app.sources.filter { !$0.isAdult }
+            if visibleSources.isEmpty {
                 EmptyViewState(
                     icon: "antenna.radiowaves.left.and.right.slash",
                     title: "还没有点播源",
@@ -180,7 +181,7 @@ struct SourceManagerView: View {
                     )
                 }
             } else {
-                ForEach(app.sources) { source in
+                ForEach(visibleSources) { source in
                     HStack(spacing: 12) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 10, style: .continuous)

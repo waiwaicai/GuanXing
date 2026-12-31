@@ -24,7 +24,7 @@ final class PrivateWorkspaceState {
         self.token = UUID()
     }
 
-    var sources: [VodSource] { snapshot.sources.filter { $0.isEnabled && $0.isAdult } }
+    var sources: [VodSource] { snapshot.sources.filter { $0.isEnabled } }
 
     func attach(_ app: AppModel) {
         self.app = app
@@ -50,7 +50,7 @@ final class PrivateWorkspaceState {
     }
 
     func enable(_ active: Bool, app: AppModel) {
-        if active, snapshot.sources.contains(where: { $0.isEnabled && $0.isAdult }) {
+        if active, snapshot.sources.contains(where: { $0.isEnabled }) {
             enabled = true
             app.isIsolated = true
             app.privateSessionToken = coordinator.token

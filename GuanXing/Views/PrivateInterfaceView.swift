@@ -43,7 +43,6 @@ struct PrivateInterfaceView: View {
         guard !opened, PrivateWorkspaceState.activePresentation == nil else { return }
         opened = true
         PrivateWorkspaceState.activePresentation = presentationID
-        app.pendingPrivateOpen = false
         state.attach(app)
         app.isIsolated = false
         app.privateSessionToken = nil
@@ -71,7 +70,7 @@ struct PrivateInterfaceView: View {
         case .privateResume(let progress, let line):
             if let run = state.run, state.enabled {
                 PrivateResumePlaybackView(entry: progress, lineIndex: line, snapshot: state.snapshot, run: run, path: $pushed)
-            } else { Text("请先启用成人源再继续播放。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
+            } else { Text("请先启用源再继续播放。").font(.caption).foregroundStyle(GXTheme.secondaryText) }
         case .privateResumePlayback(let progress, let line, let episode, let resolved):
             if !progress.isWatched, let source = state.sources.first(where: { $0.id == progress.item.sourceID }) {
                 PrivatePlayerView(item: progress.item, line: resolved, episodeIndex: episode, source: source, run: state.run, resumePosition: progress.position)

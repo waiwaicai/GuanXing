@@ -81,8 +81,6 @@ enum Route: Hashable {
     case sourceManager
     case importCenter
     case about
-    case privatePlayer(PlayerLaunch)
-    case privateResumePlayback(PrivatePlaybackProgress, Int, Int, PlayLine)
 }
 
 struct PlayerLaunch: Hashable {

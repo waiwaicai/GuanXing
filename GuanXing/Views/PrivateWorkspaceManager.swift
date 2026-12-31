@@ -12,15 +12,12 @@ struct PrivateWorkspaceManager: View {
     @State private var value = ""
     @State private var message: String?
     @State private var loading = false
-    @State private var downloading: [String: PrivateDownloadPhase] = [:]
-    @State private var offers: [PrivateSourceOffer] = PrivateSourceCatalog.current.offers
     @State private var backupItem: PhotosPickerItem?
     @State private var pendingBackup: PrivateLibraryExport?
     @State private var confirmReplace = false
     @State private var notice: String?
     @State private var pendingTransfer: TransferFile?
 
-    private enum PrivateDownloadPhase: Equatable { case running, failed }
     private var session: PrivateSessionRun { state.run ?? PrivateSessionRun(files: app.privateLibraryFiles) }
 
     private var store: PrivateCatalogStore { PrivateCatalogStore(files: app.privateLibraryFiles) }
@@ -35,7 +32,6 @@ struct PrivateWorkspaceManager: View {
             List {
                 sourceAccessSection
                 installedSourcesSection
-                catalogSection
                 repositorySection
                 historySection
                 backupSection
@@ -46,7 +42,6 @@ struct PrivateWorkspaceManager: View {
         .gxScreenBackground()
         .task {
             snapshot = state.snapshot
-            offers = PrivateSourceCatalog.current.offers
             notice = nil
         }
         .onChange(of: backupItem) { _, selected in
@@ -83,7 +78,7 @@ struct PrivateWorkspaceManager: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.enabled ? "本会话可浏览 · \(snapshot.sources.count) 个源 · \(snapshot.installedSources().count) 个已安装条目" : "当前关闭 · \(snapshot.sources.count) 个已保存源 · \(snapshot.installedSources().count) 个已安装条目")
                     .font(.caption.weight(.semibold)).foregroundStyle(.white)
-                Text(state.enabled ? "关闭本空间或重启后停用，需要再次打开。" : "打开开关后，去「片源」选择成人源。")
+                Text(state.enabled ? "关闭本空间或重启后停用，需要再次打开。" : "打开开关后，去「片源」选择自定义源。")
                     .font(.caption2).foregroundStyle(GXTheme.secondaryText)
             }
             Spacer()
@@ -106,13 +101,13 @@ struct PrivateWorkspaceManager: View {
                 Button("刷新已安装") { refreshInstalled() }.font(.caption).foregroundStyle(GXTheme.gold).disabled(loading)
             }.listRowBackground(GXTheme.surface)
             if snapshot.sources.isEmpty {
-                Text("还没有可用的成人源。在下面选择「内置目录」的条目下载并启用，或粘贴订阅地址。").font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
+                Text("还没有可用的自定义源。在下方粘贴自己的订阅地址，导入后启用需要的源。").font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
             }
         }
     }
 
     private var installedSourcesSection: some View {
-        Section("已安装的成人源 · \(snapshot.sources.count)") {
+        Section("已保存的订阅源 · \(snapshot.sources.count)") {
             ForEach(snapshot.sources) { source in
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 3) {
@@ -126,53 +121,10 @@ struct PrivateWorkspaceManager: View {
         }
     }
 
-    private var catalogSection: some View {
-        Section {
-            ForEach(Array(offers.enumerated()), id: \.element.id) { _, offer in
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(offer.name).font(.subheadline.weight(.medium)).foregroundStyle(.white)
-                            Text(offer.summary).font(.caption2).foregroundStyle(GXTheme.secondaryText)
-                            Text(offer.labels.joined(separator: " · ")).font(.caption2).foregroundStyle(GXTheme.comet)
-                        }
-                        Spacer()
-                        let installed = snapshot.installedSources(offer.id)
-                        if !installed.isEmpty {
-                            Toggle("启用 \(offer.name)", isOn: Binding(
-                                get: { installed.contains(where: \.isEnabled) },
-                                set: { turnOn(offer, enabled: $0) }
-                            )).labelsHidden().tint(GXTheme.gold)
-                        }
-                    }
-                    if let phase = downloading[offer.id] {
-                        if phase == .running { Text("正在下载并核对源配置…").font(.caption2).foregroundStyle(GXTheme.gold) }
-                        else { Text("本次下载失败，未覆盖原有可用条目。可重试或使用其它源。").font(.caption2).foregroundStyle(GXTheme.danger) }
-                    }
-                    HStack(spacing: 16) {
-                        if snapshot.installedSources(offer.id).isEmpty {
-                            Button("下载源") { install(offer) }.font(.caption.weight(.semibold)).foregroundStyle(GXTheme.gold)
-                                .disabled(downloading[offer.id] == .running || loading)
-                        } else {
-                            Button("重新下载并更新") { install(offer) }.font(.caption.weight(.semibold)).foregroundStyle(GXTheme.gold)
-                                .disabled(downloading[offer.id] == .running || loading)
-                            Button("移除", role: .destructive) { uninstall(offer) }.font(.caption)
-                                .disabled(downloading[offer.id] == .running || loading)
-                        }
-                    }.buttonStyle(.plain)
-                }.padding(.vertical, 5).listRowBackground(GXTheme.surface)
-            }
-        } header: {
-            Text("内置目录 · 可选下载").foregroundStyle(GXTheme.gold)
-        } footer: {
-            Text("目录提供配置入口，不代表每个条目或所有外部媒体都可用。下载后还需要在「片源」中查看并选择已启用的源。")
-        }
-    }
-
     private var repositorySection: some View {
         Section("独立订阅地址") {
             HStack(spacing: 8) {
-                TextField("", text: $value, prompt: Text("粘贴成人订阅地址（支持多仓）").foregroundStyle(GXTheme.secondaryText.opacity(0.6)))
+                TextField("", text: $value, prompt: Text("粘贴自定义订阅地址（支持多仓）").foregroundStyle(GXTheme.secondaryText.opacity(0.6)))
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .font(.caption).foregroundStyle(.white).frame(minHeight: 44)
                 Button("导入") { add() }.font(.caption.weight(.semibold)).foregroundStyle(GXTheme.gold)
@@ -224,7 +176,7 @@ struct PrivateWorkspaceManager: View {
         } header: {
             Text("隐私库备份")
         } footer: {
-            Text("下载仅安装接口配置，不保存影片。隐私观看不进入普通历史或收藏。")
+            Text("下载仅安装接口配置，不保存影片。当前会话的观看记录与普通历史分开保存。")
         }
     }
 
@@ -261,64 +213,22 @@ struct PrivateWorkspaceManager: View {
         setEnabledState()
     }
 
-    private func install(_ offer: PrivateSourceOffer) {
-        downloading[offer.id] = .running
-        loading = true
-        message = nil
-        Task { @MainActor in
-            defer { loading = false; downloading[offer.id] = nil }
-            let existing = store.load()
-            let alreadyInstalled = existing.installedSources(offer.id)
-            let imported = await PrivateRepositoryImporter().install([offer], in: existing)
-            let added = imported.1.added
-            if imported.1.failedOffers > 0 && alreadyInstalled.isEmpty && added == 0 {
-                downloading[offer.id] = .failed
-                message = "「\(offer.name)」下载失败，未覆盖原有可用条目。也可使用其它源或查看其它源是否已有片单。"
-                return
-            }
-            snapshot = imported.0; persist()
-            if added > 0 {
-                state.replaceSnapshot(snapshot)
-                state.enable(true, app: app)
-                message = "已添加「\(offer.name)」，去「片源」选择并浏览。"
-            } else if snapshot.installedSources(offer.id).isEmpty {
-                message = "「\(offer.name)」暂无可用条目，检查网络后重试或切换其它源。"
-            } else if imported.1.failedOffers > 0 {
-                message = "更新「\(offer.name)」失败，原副本已保留；可直接去「片源」用它。"
-            } else if added == 0 && alreadyInstalled.contains(where: \.isEnabled) {
-                downloading[offer.id] = nil
-                message = "「\(offer.name)」原副本已启用并保留，直接去「片源」选择。"
-                if !state.enabled { state.replaceSnapshot(snapshot); state.enable(true, app: app) }
-            } else {
-                state.enable(true, app: app)
-                message = "「\(offer.name)」已安装。若片源未启用，打开它的开关后去「片源」浏览。"
-            }
-        }
-    }
-
-    private func uninstall(_ offer: PrivateSourceOffer) {
-        let removing = Set(snapshot.installedOffers.filter { $0.value == offer.id }.map(\.key))
-        for id in removing { session.coordinator.remove(id) }
-        snapshot.installedOffers = snapshot.installedOffers.filter { $0.value != offer.id }
-        snapshot.sources.removeAll { removing.contains($0.id) }
-        snapshot.failedOfferIDs.removeAll { $0 == offer.id }
-        persist()
-        setEnabledState()
-    }
-
     private func refreshInstalled() {
         guard !loading else { return }
         loading = true
         message = nil
-        let catalog = offers
         let raw = store.load()
         let selected = Set(raw.installedOffers.values)
         Task { @MainActor in
             defer { loading = false }
-            guard !selected.isEmpty else { snapshot = raw; message = "还没有通过内置目录安装的条目，先从下方下载源。"; return }
-            let imported = await PrivateRepositoryImporter().install(catalog.filter { selected.contains($0.id) }, in: raw)
-            snapshot = imported.0; persist()
-            message = imported.1.failedOffers > 0 ? "已刷新；\(imported.1.failedOffers) 个失败，保留原副本" : "已刷新，新增 \(imported.1.added) 个条目。"
+            guard !roots.isEmpty else { snapshot = raw; message = "还没有已保存的订阅地址，请先粘贴并导入。"; return }
+            var updated = raw
+            var total = PrivateImportResult()
+            for root in roots {
+                let imported = await PrivateRepositoryImporter().load(root: root, snapshot: updated)
+                updated = imported.0; total.append(imported.1)
+            }
+            snapshot = updated; persist(); finish(summary: total)
         }
     }
 
@@ -379,7 +289,7 @@ struct PrivateWorkspaceManager: View {
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
             <title>观星隐私库备份</title>
             <body style="background:#090c13;color:#f7f9fc;font:17px system-ui;padding:24px">
-            <h1>观星 · 隐私配置备份</h1><p>仅包含成人源配置与私有直播列表。不包含视频、收藏或普通片库。</p>
+            <h1>观星 · 隐私配置备份</h1><p>仅包含已保存的订阅源和私有直播列表。不包含视频、收藏或普通片库。</p>
             <p>这是本机文件保护保存的备份，不是加密包。导出后请在分享面板选择「存储到文件」，保留同名 HTML 和 TXT。</p>
             <p>回到本空间「管理 → 隐私库备份 → 从『文件』导入隐私库」，选择 HTML 再确认替换。</p></body>
             """
@@ -404,6 +314,6 @@ struct PrivateWorkspaceManager: View {
             }
         }
         snapshot = restored; persist(); pendingBackup = nil
-        notice = "隐私库已替换。当前会话请手动启用需要的成人源。"
+        notice = "配置已导入。请在本会话中启用需要的源。"
     }
 }

@@ -69,13 +69,13 @@ struct PrivateSectionsView: View {
     private var noEnabledSource: some View {
         VStack(spacing: 14) {
             Image(systemName: "tray").font(.title2).foregroundStyle(GXTheme.gold)
-            Text(state.snapshot.sources.isEmpty ? "当前没有成人源" : "成人源已停用").foregroundStyle(.white)
-            Text(state.snapshot.sources.isEmpty ? "打开「管理」，下载内置源或添加订阅地址，然后选择需要启用的源。" : "到「管理」开启一个已安装的成人源。你的已保存配置不会丢失。")
+            Text(state.snapshot.sources.isEmpty ? "当前没有已启用的自定义源" : "当前订阅源不可用").foregroundStyle(.white)
+            Text(state.snapshot.sources.isEmpty ? "打开「管理」，粘贴自己的订阅地址；导入后启用需要的源。" : "到「管理」开启一个已保存的订阅源。配置不会丢失。")
                 .font(.caption).foregroundStyle(GXTheme.secondaryText).multilineTextAlignment(.center)
             Button("打开管理") { mode = .manage }.font(.subheadline.weight(.semibold)).foregroundStyle(GXTheme.gold)
                 .padding(.horizontal, 18).frame(minHeight: 44)
                 .background(GXTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityLabel("打开成人源管理页面")
+                .accessibilityLabel("打开自定义源管理页面")
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -98,7 +98,7 @@ struct PrivateSectionsView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
-                Text(selectedSource?.name ?? "选择成人源").lineLimit(1)
+                Text(selectedSource?.name ?? "选择源").lineLimit(1)
                 Spacer()
                 Image(systemName: "chevron.up.chevron.down").font(.caption2)
             }
@@ -160,7 +160,7 @@ struct PrivateSectionsView: View {
             Section {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(GXTheme.secondaryText)
-                    TextField("", text: $searchText, prompt: Text("输入片名，在当前成人源内搜索").foregroundStyle(GXTheme.secondaryText))
+                    TextField("", text: $searchText, prompt: Text("输入片名，在当前源内搜索").foregroundStyle(GXTheme.secondaryText))
                         .foregroundStyle(.white).autocorrectionDisabled().textInputAutocapitalization(.never)
                         .submitLabel(.search).onSubmit { runSearch() }
                     Button("搜索") { runSearch() }.foregroundStyle(GXTheme.gold).disabled(!canSearch)
@@ -168,7 +168,7 @@ struct PrivateSectionsView: View {
             }.listRowBackground(GXTheme.surface)
             Section { sourcePicker }.listRowBackground(GXTheme.surface)
             if searching {
-                HStack(spacing: 8) { ProgressView().tint(GXTheme.gold); Text("正在搜索 \(selectedSource?.name ?? "当前成人源")…") }
+                HStack(spacing: 8) { ProgressView().tint(GXTheme.gold); Text("正在搜索 \(selectedSource?.name ?? "当前源")…") }
                     .font(.caption).foregroundStyle(GXTheme.secondaryText).listRowBackground(GXTheme.surface)
             }
             if searchCompleted, searchResult.isEmpty, searchFailures.isEmpty, !searching, let source = selectedSource {
@@ -185,7 +185,7 @@ struct PrivateSectionsView: View {
                 }
             }
             if !searchFailures.isEmpty {
-                Text("搜索暂不可用：" + searchFailures.joined(separator: "、") + "。请稍后重试，或切换其他已启用成人源。")
+                Text("搜索暂不可用：" + searchFailures.joined(separator: "、") + "。请稍后重试，或切换其他已启用源。")
                     .font(.caption).foregroundStyle(GXTheme.danger).listRowBackground(GXTheme.surface)
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
@@ -217,7 +217,7 @@ struct PrivateSectionsView: View {
 
     private var sourceList: some View {
         List {
-            Section("已启用的成人源 · \(sources.count)") {
+            Section("已启用的源 · \(sources.count)") {
                 ForEach(sources) { source in
                     Button { selectedSourceID = source.id; mode = .discover } label: {
                         HStack(spacing: 10) {
@@ -240,7 +240,7 @@ struct PrivateSectionsView: View {
                         Button("启用") { enableInstalled(source) }.font(.caption.weight(.semibold)).foregroundStyle(GXTheme.gold)
                     }.listRowBackground(GXTheme.surface)
                 }
-                Button("安装其他成人源") { mode = .manage }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
+                Button("添加其他订阅源") { mode = .manage }.foregroundStyle(GXTheme.gold).listRowBackground(GXTheme.surface)
             }
         }.listStyle(.plain).scrollContentBackground(.hidden).scrollIndicators(.hidden)
     }

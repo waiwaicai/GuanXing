@@ -30,6 +30,8 @@ targets:
       - path: GuanXing
         excludes:
           - Info.plist
+          - Views/Private*.swift
+          - Core/Private*.swift
     dependencies:
       - package: GuanXingCore
         product: GuanXingCore
