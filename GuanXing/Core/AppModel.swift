@@ -35,6 +35,10 @@ final class AppModel {
         self.health = snapshot.health
         self.repositoryURLs = snapshot.repositoryURLs
         self.isReady = true
+        // 目录升级后首启自动对齐：移除已下线内置源、补入新增源；手动删除记录仍然生效。
+        if settings.builtinCatalogVersion != BuiltinSources.catalogVersion {
+            restoreBuiltinSources()
+        }
     }
 
     var enabledSources: [VodSource] {

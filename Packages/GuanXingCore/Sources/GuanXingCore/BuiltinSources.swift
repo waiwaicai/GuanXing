@@ -8,19 +8,19 @@ import Foundation
 public enum BuiltinSources {
 
     /// 最近一次全量验证时间。
-    public static let verifiedAt = "2026-12-24"
+    public static let verifiedAt = "2026-12-31"
 
     /// 内置源目录版本；目录变动时改这个值，App 会提示可更新。
-    public static let catalogVersion = "2026.12.24.2"
+    public static let catalogVersion = "2026.12.31.1"
 
     /// 本次验证覆盖的候选接口数（juwanhezi 三类清单 + GitHub 同类配置）。
-    public static let verifiedCandidateCount = 183
+    public static let verifiedCandidateCount = 253
 
     /// 目录内源数量；标准 CMS 已逐项验证片单与播放地址，APP 采集保留专用协议。
-    public static let verifiedAvailableCount = 56
+    public static let verifiedAvailableCount = 69
 
     /// 实测能直接加载视频流的数量（余下为片单可用、播放链路可拿到但 CDN 对机房 IP 限制）。
-    public static let verifiedMediaCount = 49
+    public static let verifiedMediaCount = 53
 
     public static let vod: [VodSource] = [
         VodSource(
@@ -162,12 +162,6 @@ public enum BuiltinSources {
             origin: .builtin
         ),
         VodSource(
-            id: "builtin_155api_com",
-            name: "155资源",
-            api: "https://155api.com/api.php/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
             id: "builtin_www_jisuziyuan_com",
             name: "极速资源",
             api: "http://www.jisuziyuan.com/api.php/provide/vod",
@@ -210,12 +204,6 @@ public enum BuiltinSources {
             origin: .builtin
         ),
         VodSource(
-            id: "builtin_api_xiaojizy_live",
-            name: "小鸡资源",
-            api: "https://api.xiaojizy.live/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
             id: "builtin_api_yyzy_tv_vip",
             name: "优质资源",
             api: "https://api.yyzy-tv.vip/inc/api_mac10_all.php",
@@ -243,12 +231,6 @@ public enum BuiltinSources {
             id: "builtin_dd_jzcbed_xyz",
             name: "九州点播",
             api: "https://dd.jzcbed.xyz/api.php/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
-            id: "builtin_fqzy_me",
-            name: "番茄资源",
-            api: "https://fqzy.me/api.php/provide/vod",
             origin: .builtin
         ),
         VodSource(
@@ -364,6 +346,102 @@ public enum BuiltinSources {
             api: "http://v.rbotv.cn",
             origin: .builtin,
             spider: SpiderBinding(kind: .appRJ, payload: "{\"url\":\"http://v.rbotv.cn\"}")
+        ),
+        VodSource(
+            id: "builtin_haohuazy_com",
+            name: "豪华资源",
+            api: "https://haohuazy.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_hhzyapi_com",
+            name: "豪华备用",
+            api: "https://hhzyapi.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_mtzy5_com",
+            name: "茅台资源",
+            api: "https://mtzy5.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_bycj_rytvapi_com",
+            name: "如意资源",
+            api: "https://bycj.rytvapi.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_www_ryzyw_com",
+            name: "如意备用",
+            api: "https://www.ryzyw.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_api_xinlangapi_me",
+            name: "新浪资源",
+            api: "https://api.xinlangapi.me/xinlangapi.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_caiji_diyizy_net",
+            name: "第一资源",
+            api: "https://caiji.diyizy.net/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_xiguazy_tv",
+            name: "西瓜资源",
+            api: "https://xiguazy.tv/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_cdn_dzzyapi_com",
+            name: "大众资源",
+            api: "https://cdn.dzzyapi.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_www_cmov_cn",
+            name: "全民影视",
+            api: "https://www.cmov.cn/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_jyzyapi_com",
+            name: "金鹰资源",
+            api: "https://jyzyapi.com/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_suboziyuan_net",
+            name: "速播备用",
+            api: "https://suboziyuan.net/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_yonghu_ffzyapi8_com",
+            name: "非凡线路2",
+            api: "https://yonghu.ffzyapi8.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_api_dyttcj_com",
+            name: "天堂资源",
+            api: "https://api.dyttcj.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_www_jisuzy_com",
+            name: "极速备用",
+            api: "https://www.jisuzy.com/api.php/provide/vod",
+            origin: .builtin
+        ),
+        VodSource(
+            id: "builtin_360zy_net",
+            name: "360备用",
+            api: "https://360zy.net/api.php/provide/vod",
+            origin: .builtin
         ),
     ]
 

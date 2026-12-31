@@ -5,7 +5,7 @@ final class BuiltinCatalogTests: XCTestCase {
 
     func testCatalogIsNotEmptyAndAllBuiltin() {
         XCTAssertFalse(BuiltinSources.vod.isEmpty)
-        XCTAssertEqual(BuiltinSources.vod.count, 56)
+        XCTAssertEqual(BuiltinSources.vod.count, 69)
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.origin == .builtin })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.isEnabled })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { !$0.isAdult })
@@ -93,6 +93,15 @@ final class BuiltinCatalogTests: XCTestCase {
         XCTAssertFalse(BuiltinSources.isDuplicate(distinct, in: BuiltinSources.vod))
     }
 
+    func testRetiredSourcesAreAbsentFromCatalog() {
+        for id in ["builtin_155api_com", "builtin_api_xiaojizy_live", "builtin_fqzy_me"] {
+            XCTAssertNil(BuiltinSources.canonical(id: id))
+        }
+        for name in ["155资源", "小鸡资源", "番茄资源"] {
+            XCTAssertFalse(BuiltinSources.vod.contains { $0.name == name })
+        }
+    }
+
     func testCanonicalLookup() {
         let sample = BuiltinSources.vod[3]
         XCTAssertEqual(BuiltinSources.canonical(id: sample.id)?.api, sample.api)
@@ -100,8 +109,8 @@ final class BuiltinCatalogTests: XCTestCase {
     }
 
     func testCatalogVersionMatchesVerifiedDate() {
-        XCTAssertEqual(BuiltinSources.verifiedAt, "2026-12-24")
-        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.24.2")
+        XCTAssertEqual(BuiltinSources.verifiedAt, "2026-12-31")
+        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.31.1")
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedAvailableCount, BuiltinSources.vod.count)
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedCandidateCount, BuiltinSources.verifiedAvailableCount)
     }
@@ -204,6 +213,17 @@ final class BuiltinCatalogReconciliationTests: XCTestCase {
         XCTAssertTrue(result.list.contains { $0.id == edited.id })
         XCTAssertEqual(result.removed, 0)
         XCTAssertEqual(result.list.filter { $0.id == edited.id }.count, 1)
+    }
+
+    func testReconcileRemovesRetiredBuiltinsFromOldLibrary() {
+        let old = [
+            VodSource(id: "builtin_155api_com", name: "155资源", api: "https://155api.com/api.php/provide/vod", origin: .builtin),
+            VodSource(id: "builtin_api_xiaojizy_live", name: "小鸡资源", api: "https://api.xiaojizy.live/provide/vod", origin: .builtin),
+            VodSource(id: "builtin_fqzy_me", name: "番茄资源", api: "https://fqzy.me/api.php/provide/vod", origin: .builtin),
+        ]
+        let result = reconcile(current: old, removedIDs: [], includeDeleted: false)
+        XCTAssertEqual(result.removed, 3)
+        XCTAssertFalse(result.list.contains { source in old.contains { $0.id == source.id } })
     }
 
     func testStaleBuiltinIsCleanedUp() {
