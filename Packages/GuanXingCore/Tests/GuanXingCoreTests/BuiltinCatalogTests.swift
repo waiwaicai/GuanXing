@@ -5,7 +5,7 @@ final class BuiltinCatalogTests: XCTestCase {
 
     func testCatalogIsNotEmptyAndAllBuiltin() {
         XCTAssertFalse(BuiltinSources.vod.isEmpty)
-        XCTAssertEqual(BuiltinSources.vod.count, 69)
+        XCTAssertEqual(BuiltinSources.vod.count, 66)
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.origin == .builtin })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { $0.isEnabled })
         XCTAssertTrue(BuiltinSources.vod.allSatisfy { !$0.isAdult })
@@ -97,6 +97,10 @@ final class BuiltinCatalogTests: XCTestCase {
         for id in ["builtin_155api_com", "builtin_api_xiaojizy_live", "builtin_fqzy_me"] {
             XCTAssertNil(BuiltinSources.canonical(id: id))
         }
+        // 本轮复核中仅片单/详情可用、未走通实际播放的候选不进入正式目录。
+        for id in ["builtin_xiguazy_tv", "builtin_yonghu_ffzyapi8_com", "builtin_api_dyttcj_com"] {
+            XCTAssertNil(BuiltinSources.canonical(id: id))
+        }
         for name in ["155资源", "小鸡资源", "番茄资源"] {
             XCTAssertFalse(BuiltinSources.vod.contains { $0.name == name })
         }
@@ -110,8 +114,10 @@ final class BuiltinCatalogTests: XCTestCase {
 
     func testCatalogVersionMatchesVerifiedDate() {
         XCTAssertEqual(BuiltinSources.verifiedAt, "2026-12-31")
-        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.31.1")
-        XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedAvailableCount, BuiltinSources.vod.count)
+        XCTAssertEqual(BuiltinSources.catalogVersion, "2026.12.31.2")
+        XCTAssertEqual(BuiltinSources.verifiedAvailableCount, BuiltinSources.vod.count)
+        XCTAssertEqual(BuiltinSources.verifiedAvailableCount, 66)
+        XCTAssertEqual(BuiltinSources.verifiedMediaCount, 48)
         XCTAssertGreaterThanOrEqual(BuiltinSources.verifiedCandidateCount, BuiltinSources.verifiedAvailableCount)
     }
 }

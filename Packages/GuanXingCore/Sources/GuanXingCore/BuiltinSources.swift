@@ -11,16 +11,16 @@ public enum BuiltinSources {
     public static let verifiedAt = "2026-12-31"
 
     /// 内置源目录版本；目录变动时改这个值，App 会提示可更新。
-    public static let catalogVersion = "2026.12.31.1"
+    public static let catalogVersion = "2026.12.31.2"
 
     /// 本次验证覆盖的候选接口数（juwanhezi 三类清单 + GitHub 同类配置）。
     public static let verifiedCandidateCount = 253
 
-    /// 目录内源数量；标准 CMS 已逐项验证片单与播放地址，APP 采集保留专用协议。
-    public static let verifiedAvailableCount = 69
+    /// 目录条目总数：保留的旧目录 53 条 + 本轮严格复核通过的新增 13 条。
+    public static let verifiedAvailableCount = 66
 
-    /// 实测能直接加载视频流的数量（余下为片单可用、播放链路可拿到但 CDN 对机房 IP 限制）。
-    public static let verifiedMediaCount = 53
+    /// 2026-12-31 严格复核：最终播放列表实际返回 #EXTM3U 的 HTTP CMS 数量（直接 HLS 或从播放页提取成功）；6 个 APP 协议源不计入。
+    public static let verifiedMediaCount = 48
 
     public static let vod: [VodSource] = [
         VodSource(
@@ -390,12 +390,6 @@ public enum BuiltinSources {
             origin: .builtin
         ),
         VodSource(
-            id: "builtin_xiguazy_tv",
-            name: "西瓜资源",
-            api: "https://xiguazy.tv/api.php/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
             id: "builtin_cdn_dzzyapi_com",
             name: "大众资源",
             api: "https://cdn.dzzyapi.com/api.php/provide/vod",
@@ -417,18 +411,6 @@ public enum BuiltinSources {
             id: "builtin_suboziyuan_net",
             name: "速播备用",
             api: "https://suboziyuan.net/api.php/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
-            id: "builtin_yonghu_ffzyapi8_com",
-            name: "非凡线路2",
-            api: "https://yonghu.ffzyapi8.com/api.php/provide/vod",
-            origin: .builtin
-        ),
-        VodSource(
-            id: "builtin_api_dyttcj_com",
-            name: "天堂资源",
-            api: "https://api.dyttcj.com/api.php/provide/vod",
             origin: .builtin
         ),
         VodSource(
