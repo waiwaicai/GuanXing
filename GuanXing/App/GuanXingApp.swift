@@ -89,5 +89,4 @@ struct PlayerLaunch: Hashable {
     var lineName: String
     var episodeIndex: Int
     var startPosition: Double
-    var isPrivate: Bool = false
 }

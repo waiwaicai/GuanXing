@@ -25,7 +25,7 @@ public struct CMSClient: Sendable {
         return rows.compactMap { row in
             guard let id = LooseValue.string(row["type_id"]), !id.isEmpty,
                   seen.insert(id).inserted else { return nil }
-            return VodCategory(id: id, name: LooseValue.string(row["type_name"]) ?? "成人分类 \(id)")
+            return VodCategory(id: id, name: LooseValue.string(row["type_name"]) ?? "分类 \(id)")
         }
     }
 

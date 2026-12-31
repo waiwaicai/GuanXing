@@ -456,14 +456,6 @@ public enum ConfigLoader {
         if let index = RepositoryIndexParser.parse(text: text, baseURL: url) {
             return index
         }
-        if let offers = PrivateSourceOfferParser.offers(text: text) {
-            // 目录接口是嵌套的 sources，不能先交给直播 JSON 猜测器。
-            return ImportedConfig(
-                name: offers.count > 0 ? "观星成人源目录" : "非可用目录",
-                sources: [], liveSources: [],
-                report: ImportReport(format: "观星成人源目录", sourceCount: 0, liveCount: 0)
-            )
-        }
         if let format = LivePlaylist.detect(text) {
             let sourceID = StableID.make("live", url)
             let name = URLNormalizer.host(of: url)

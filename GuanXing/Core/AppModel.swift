@@ -16,15 +16,11 @@ final class AppModel {
     var repositoryURLs: [String]
 
     var isReady = false
-    var isIsolated = false
-    var privateSessionToken: UUID?
-    var pendingPrivateOpen = false
     var importMessage: ImportAlert?
     var isRefreshingHealth = false
     var isRefreshingSubscriptions = false
 
     private let store: PersistenceStore
-    var privateLibraryFiles: PrivateLibraryFiles { store.privateFiles }
 
     init(store: PersistenceStore = PersistenceStore()) {
         self.store = store
@@ -50,7 +46,6 @@ final class AppModel {
     }
 
     func save() {
-        guard !isIsolated else { return }
         store.save(PersistenceStore.Snapshot(
             sources: sources,
             liveSources: liveSources,
@@ -312,8 +307,7 @@ final class AppModel {
     }
 
     func source(for id: String) -> VodSource? {
-        guard !isIsolated else { return nil }
-        return sources.first { $0.id == id }
+        sources.first { $0.id == id }
     }
 
     func merge(_ config: ImportedConfig) {
@@ -628,12 +622,7 @@ final class AppModel {
         position: Double,
         duration: Double
     ) {
-        if isIsolated || item.sourceID.hasPrefix("private_offer_") {
-            history.removeAll { $0.item.id == item.id }
-            return
-        }
-        guard settings.rememberProgress,
-              duration.isFinite, duration > 0 else { return }
+        guard settings.rememberProgress, duration.isFinite, duration > 0 else { return }
         let episode = line.episodes.indices.contains(episodeIndex) ? line.episodes[episodeIndex] : nil
         let entry = HistoryEntry(
             item: item,

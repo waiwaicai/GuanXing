@@ -45,12 +45,9 @@ final class PlayerModel {
 
     private let item: VodItem
     private let source: VodSource
-    private let privateRequest: PlaybackRequest?
-    private var activePrivateRequest: PlaybackRequest?
     private let parsers: [ParseEndpoint]
     private let autoPlay: Bool
     private let autoNext: Bool
-    private(set) var isPrivate: Bool
     var initialPosition: Double
     private(set) var reachedEnd = false
     private var knownDuration: Double = 0
@@ -68,23 +65,18 @@ final class PlayerModel {
         parsers: [ParseEndpoint],
         defaultSpeed: Double,
         autoPlay: Bool = true,
-        autoNext: Bool = true,
-        isPrivate: Bool = false,
-        privateRequest: PlaybackRequest? = nil
+        autoNext: Bool = true
     ) {
         self.detail = launch.detail
         self.currentEpisodeIndex = max(0, launch.episodeIndex)
         self.currentLineIndex = launch.detail.lines.firstIndex(where: { $0.name == launch.lineName }) ?? 0
-        self.initialPosition = launch.isPrivate ? 0 : launch.startPosition
+        self.initialPosition = launch.startPosition
         self.item = launch.item
         self.source = source
         self.parsers = parsers
         self.speed = defaultSpeed
         self.autoPlay = autoPlay
         self.autoNext = autoNext
-        self.isPrivate = isPrivate
-        self.privateRequest = privateRequest
-        self.activePrivateRequest = isPrivate ? privateRequest : nil
         configureAudio()
     }
 
@@ -148,18 +140,13 @@ final class PlayerModel {
         reachedEnd = false
         player.pause()
 
-        // 隐私源不做解析请求；专用工厂在进入此状态前验证请求和来源。
-        let resolved: PlaybackRequest
-        if isPrivate { resolved = activePrivateRequest ?? privateRequest ?? PlaybackRequest(url: episode.url) }
-        else { resolved = await PlaybackResolver.resolve(episodeURL: episode.url, source: source, parsers: parsers) }
+        let request = await PlaybackResolver.resolve(
+            episodeURL: episode.url,
+            source: source,
+            parsers: parsers
+        )
         guard !Task.isCancelled else { return }
-        let request = activePrivateRequest ?? privateRequest ?? resolved
         guard !Task.isCancelled, player.currentItem == nil else { return }
-        guard !isPrivate || Self.isAllowedPrivateRequest(request, for: source) else {
-            isLoading = false
-            errorMessage = "当前隐私地址不在允许的原生 HLS 范围内"
-            return
-        }
         guard let url = URL(string: request.url) else {
             isLoading = false
             errorMessage = "播放地址无法识别"
@@ -169,33 +156,6 @@ final class PlayerModel {
         installItem(url: url, headers: request.headers)
         isLoading = false
         showControlsTemporarily()
-    }
-
-    /// 仅刷新仍在受限地址白名单内的私有详情签名，不引入普通源或外链解析器。
-    func applyRefresh(_ request: PlaybackRequest, for source: VodSource) async -> Bool {
-        guard isPrivate, let item = episode, let url = URL(string: request.url),
-              PrivateCatalogClient.allowsHLS(request.url, for: source),
-              SignedResumeScope.permitsRefresh(from: item.url, to: request.url, isPrivate: isPrivate, originAPI: source.api) else { return false }
-        activePrivateRequest = request
-        let seconds = player.currentItem?.currentTime().seconds ?? .nan
-        if seconds.isFinite && seconds >= 0 { position = seconds; initialPosition = seconds }
-        knownDuration = max(duration, seconds.isFinite ? seconds : 0)
-        // 复用的 AVPlayer 需要先开始装入新条目，随后由就绪观察恢复本集位置。
-        duration = 0
-        bufferedDuration = 0
-        installItem(url: url, headers: request.headers)
-        play()
-        return true
-    }
-
-    private static func isAllowedPrivateRequest(_ request: PlaybackRequest, for source: VodSource) -> Bool {
-        request.headers == PlaybackResolver.headers(for: source) && PrivateCatalogClient.allowsHLS(request.url, for: source)
-    }
-
-    static func privateLaunch(_ launch: PlayerLaunch, source: VodSource, request: PlaybackRequest) -> PlayerModel? {
-        guard launch.isPrivate, source.isAdult, source.isEnabled, source.id.hasPrefix("private_offer_"),
-              launch.item.sourceID == source.id, isAllowedPrivateRequest(request, for: source) else { return nil }
-        return PlayerModel(launch: launch, source: source, parsers: [], defaultSpeed: 1, autoPlay: true, autoNext: false, isPrivate: true, privateRequest: request)
     }
 
     private func installItem(url: URL, headers: [String: String]) {
@@ -344,8 +304,8 @@ final class PlayerModel {
         }
     }
 
-    func progressSnapshot(allowPrivate: Bool = false) -> (line: PlayLine, episodeIndex: Int, position: Double, duration: Double)? {
-        guard !isPrivate || allowPrivate, duration > 0, position > 3 else { return nil }
+    func progressSnapshot() -> (line: PlayLine, episodeIndex: Int, position: Double, duration: Double)? {
+        guard duration > 0, position > 3 else { return nil }
         return (line, currentEpisodeIndex, position, duration)
     }
 
@@ -413,10 +373,14 @@ final class PlayerModel {
                     self.isLoading = false
                     self.updateAccessLog()
                     let itemDuration = item.duration.seconds
-                    self.duration = PrivatePlaybackTimeline.retainedDuration(itemDuration, lastKnown: self.knownDuration)
+                    if itemDuration.isFinite, itemDuration > 0 {
+                        self.duration = itemDuration
+                    } else if self.knownDuration > 0 {
+                        self.duration = self.knownDuration
+                    }
                     let pending = self.initialPosition
                     self.initialPosition = 0
-                    if self.isPrivate || self.autoPlay || pending > 3 { self.play() }
+                    if self.autoPlay || pending > 3 { self.play() }
                 case .failed:
                     guard item === self.player.currentItem else { return }
                     self.isLoading = false
